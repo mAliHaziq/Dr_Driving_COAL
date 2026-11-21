@@ -1,5 +1,3 @@
-; Dr. Driving Lite - Phase 2, Part 2
-; nasm -f bin phase2.asm -o phase2.com
 [org 0x0100]
 
 jmp start
@@ -54,6 +52,11 @@ car_h       dw 0
 car_top     dw 0
 car_bot     dw 0
 car_lw      dw 0
+result      dw 0
+dist_acc    dw 0
+fuel_acc    dw 0
+time_count  dw 0
+time_top    dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z values are 150 apart and wrap around together, so the gaps never change
@@ -69,6 +72,10 @@ s_dist2 db '/1000 m', 0
 s_score db 'SCORE ', 0
 s_time  db 'Time', 0
 s_kmh   db 'km/h', 0
+s_win   db 'Level Complete', 0
+s_timeup db "Time's Up", 0
+s_nofuel db 'Out of Fuel', 0
+s_press db 'Press SPACE', 0
 sm_fuel db 0, 1, 2, 3, 9
 sm_e    db 2, 9
 sm_f    db 0, 9
@@ -90,7 +97,6 @@ table_ui:
     dw 97, 173, 155, 196, 0
     dw 172, 177, 233, 188, 15
     dw 173, 178, 232, 187, 0
-    dw 173, 178, 203, 187, 38
     dw 262, 177, 292, 182, 0
     dw 308, 177, 320, 182, 0
 
@@ -100,9 +106,6 @@ table_time:
     dw 8, 22, 14, 138, 0
     dw 9, 138, 13, 139, 0
     dw 10, 139, 12, 140, 0
-    dw 8, 80, 14, 138, 37
-    dw 9, 138, 13, 139, 37
-    dw 10, 139, 12, 140, 37
 
 ; wheel ring rows 137 to 164: left1, right1, left2, right2
 wheel_table:
@@ -969,7 +972,7 @@ draw_static:
     mov cx, 2
     call draw_table
     mov si, table_ui
-    mov cx, 8
+    mov cx, 7
     call draw_table
 
     push word 0
@@ -1104,11 +1107,118 @@ draw_frame:
     call draw_wheel_top
 
     mov si, table_time
-    mov cx, 8
+    mov cx, 5
     call draw_table
+    call draw_time_fill
 
     call draw_hud
     call draw_speed
+    call draw_fuel
+    ret
+
+; red fill of the time bar, top y = 140 - time_left * 6 / 5
+draw_time_fill:
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+
+    mov ax, [time_left]
+    mov bx, 6
+    mul bx
+    mov dx, 0
+    mov bx, 5
+    div bx
+    mov bx, 140
+    sub bx, ax
+    mov [time_top], bx
+
+    cmp bx, 22
+    jae tf_main
+    mov bx, 22
+tf_main:
+    mov ax, 8
+    mov cx, 14
+    mov di, 138
+    mov dx, 37
+    call fill_rows
+
+    cmp word [time_top], 21
+    ja tf_row138
+    mov ax, 9
+    mov cx, 13
+    mov bx, 21
+    mov dx, 37
+    call span
+    cmp word [time_top], 20
+    ja tf_row138
+    mov ax, 10
+    mov cx, 12
+    mov bx, 20
+    mov dx, 37
+    call span
+tf_row138:
+    cmp word [time_top], 138
+    ja tf_done
+    mov ax, 9
+    mov cx, 13
+    mov bx, 138
+    mov dx, 37
+    call span
+    cmp word [time_top], 139
+    ja tf_done
+    mov ax, 10
+    mov cx, 12
+    mov bx, 139
+    mov dx, 37
+    call span
+tf_done:
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; green fuel fill, right edge x = 173 + fuel * 59 / 100, red when fuel is under 20
+draw_fuel:
+    push ax
+    push bx
+    push cx
+    push dx
+
+    push word 0
+    push word 232
+    push word 173
+    push word 187
+    push word 178
+    call draw_rectangle
+
+    mov ax, [fuel]
+    mov bx, 59
+    mul bx
+    mov bx, 100
+    mov dx, 0
+    div bx
+    add ax, 173
+    mov cx, ax
+    mov dx, 38
+    cmp word [fuel], 20
+    jae fuel_color_done
+    mov dx, 37
+fuel_color_done:
+    push dx
+    push cx
+    push word 173
+    push word 187
+    push word 178
+    call draw_rectangle
+
+    pop dx
+    pop cx
+    pop bx
+    pop ax
     ret
 
 ; waits for the vertical retrace, then copies the back buffer to the screen
@@ -1429,13 +1539,166 @@ car_bounce_done:
     pop ax
     ret
 
-start:
-    mov ax, 0x0013
-    int 0x10
-    call set_palette
-    call get_font
+; distance (1 m per 80 speed units, score +1 per m), fuel (1 per 1200 speed units), time (1 per 15 frames)
+update_status:
+    push ax
+
+    mov ax, [dist_acc]
+    add ax, [speed]
+dist_more:
+    cmp ax, 79
+    jbe dist_stop
+    sub ax, 80
+    cmp word [distance], 1000
+    jae dist_more
+    add word [distance], 1
+    add word [score], 1
+    jmp dist_more
+dist_stop:
+    mov [dist_acc], ax
+
+    mov ax, [fuel_acc]
+    add ax, [speed]
+fuel_more:
+    cmp ax, 1199
+    jbe fuel_stop
+    sub ax, 1200
+    cmp word [fuel], 0
+    je fuel_more
+    sub word [fuel], 1
+    jmp fuel_more
+fuel_stop:
+    mov [fuel_acc], ax
+
+    add word [time_count], 1
+    cmp word [time_count], 15
+    jb time_done
+    mov word [time_count], 0
+    cmp word [time_left], 0
+    je time_done
+    sub word [time_left], 1
+time_done:
+    pop ax
+    ret
+
+; result: 1 = level complete, 2 = time up, 3 = out of fuel
+check_end:
+    cmp word [distance], 1000
+    jb end_time
+    mov word [result], 1
+    mov word [quit], 1
+    ret
+end_time:
+    cmp word [time_left], 0
+    ja end_fuel
+    mov word [result], 2
+    mov word [quit], 1
+    ret
+end_fuel:
+    cmp word [fuel], 0
+    ja end_done
+    mov word [result], 3
+    mov word [quit], 1
+end_done:
+    ret
+
+; box with the end-of-level message
+draw_end_box:
+    push ax
+    push bx
+    push dx
+    push si
+
+    push word 15
+    push word 256
+    push word 64
+    push word 104
+    push word 64
+    call draw_rectangle
+    push word 36
+    push word 254
+    push word 66
+    push word 102
+    push word 66
+    call draw_rectangle
+
+    mov dh, 9
+    mov bl, 39
+    cmp word [result], 1
+    jne box_not_win
+    mov dl, 13
+    mov si, s_win
+    jmp box_print
+box_not_win:
+    cmp word [result], 2
+    jne box_no_fuel
+    mov dl, 15
+    mov si, s_timeup
+    jmp box_print
+box_no_fuel:
+    mov dl, 14
+    mov si, s_nofuel
+box_print:
+    call print_at
+    mov dh, 11
+    mov dl, 14
+    mov bl, 15
+    mov si, s_press
+    call print_at
+
+    pop si
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+; waits until SPACE is pressed (and let go)
+wait_space:
+ws_release:
+    cmp byte [key_space], 0
+    jne ws_release
+ws_press:
+    cmp byte [key_space], 0
+    je ws_press
+ws_release2:
+    cmp byte [key_space], 0
+    jne ws_release2
+    ret
+
+reset_game:
+    mov word [lane], 1
+    mov word [speed], 0
+    mov word [distance], 0
+    mov word [score], 0
+    mov word [fuel], 100
+    mov word [time_left], 100
+    mov word [drag_count], 0
+    mov word [quit], 0
+    mov word [result], 0
+    mov word [dash_acc], 0
+    mov word [dash_off], 0
+    mov word [pattern_pos], 0
+    mov word [bounce], 0
+    mov word [car_acc], 0
+    mov word [lane_pos], 8
+    mov word [dist_acc], 0
+    mov word [fuel_acc], 0
+    mov word [time_count], 0
+    mov word [cars], 2
+    mov word [cars+2], 250
+    mov word [cars+6], 0
+    mov word [cars+8], 0
+    mov word [cars+10], 400
+    mov word [cars+14], 0
+    mov word [cars+16], 2
+    mov word [cars+18], 550
+    mov word [cars+22], 0
+    ret
+
+; the whole highway level: returns when it ends (Esc, level complete, time up, out of fuel)
+run_highway:
+    call reset_game
     call draw_static
-    call install_keys
 
 game_loop:
     mov ah, 0
@@ -1444,6 +1707,8 @@ game_loop:
     call read_keys
     call update_game
     call update_cars
+    call update_status
+    call check_end
     call draw_frame
     call flip
 wait_tick:
@@ -1453,6 +1718,22 @@ wait_tick:
     je wait_tick
     cmp word [quit], 0
     je game_loop
+
+    cmp word [result], 0
+    je run_highway_end
+    call draw_end_box
+    call flip
+    call wait_space
+run_highway_end:
+    ret
+
+start:
+    mov ax, 0x0013
+    int 0x10
+    call set_palette
+    call get_font
+    call install_keys
+    call run_highway
 
     call restore_keys
     mov ax, 0x0003
