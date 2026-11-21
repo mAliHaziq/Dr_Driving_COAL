@@ -1,25 +1,52 @@
-; Dr. Driving Lite - Phase 1
-; nasm -f bin phase1.asm -o phase1.com
 [org 0x0100]
 
 jmp start
 
-dash_count dw 0
-road_half  dw 0
-text_x     dw 0
-text_y     dw 0
-text_color db 0
-glyph_cols dw 0
-font_seg   dw 0
-font_off   dw 0
-glyph_buf  db 0, 0, 0, 0, 0, 0, 0, 0
-ro2        dw 0
-ri2        dw 0
+buf_seg     dw 0x4000
+lane        dw 1
+speed       dw 0
+distance    dw 0
+score       dw 0
+fuel        dw 100
+time_left   dw 100
+drag_count  dw 0
+quit        dw 0
+dash_acc    dw 0
+dash_off    dw 0
+last_tick   dw 0
+road_dy     dw 0
+road_half   dw 0
+road_third  dw 0
+road_center dw 0
+edge_left_w dw 3
+edge_right_w dw 3
+div_left_w  dw 2
+div_right_w dw 2
+text_x      dw 0
+text_y      dw 0
+text_color  db 0
+glyph_cols  dw 0
+font_seg    dw 0
+font_off    dw 0
+glyph_buf   db 0, 0, 0, 0, 0, 0, 0, 0
+num_buf     db 0, 0, 0, 0, 0, 0
+ro2         dw 0
+ri2         dw 0
+key_up      db 0
+key_down    db 0
+key_left    db 0
+key_right   db 0
+key_space   db 0
+key_esc     db 0
+left_held   db 0
+right_held  db 0
+old_off     dw 0
+old_seg     dw 0
 
-s_dist  db 'DIST 420/1000 m', 0
-s_score db 'SCORE 4700', 0
+s_dist  db 'DIST ', 0
+s_dist2 db '/1000 m', 0
+s_score db 'SCORE ', 0
 s_time  db 'Time', 0
-s_speed db '078', 0
 s_kmh   db 'km/h', 0
 sm_fuel db 0, 1, 2, 3, 9
 sm_e    db 2, 9
@@ -36,30 +63,8 @@ table_bg:
     dw 0, 0, 320, 87, 32
     dw 0, 87, 320, 165, 33
 
-table_cars:
-    dw 114, 106, 138, 122, 40
-    dw 118, 108, 134, 113, 0
-    dw 115, 116, 119, 119, 4
-    dw 133, 116, 137, 119, 4
-    dw 171, 93, 181, 101, 41
-    dw 173, 94, 179, 97, 0
-    dw 171, 98, 173, 100, 4
-    dw 179, 98, 181, 100, 4
-    dw 194, 122, 230, 140, 42
-    dw 200, 125, 224, 132, 0
-    dw 195, 134, 201, 138, 14
-    dw 223, 134, 229, 138, 14
-
 table_ui:
     dw 0, 165, 320, 200, 36
-    dw 10, 20, 12, 21, 0
-    dw 9, 21, 13, 22, 0
-    dw 8, 22, 14, 138, 0
-    dw 9, 138, 13, 139, 0
-    dw 10, 139, 12, 140, 0
-    dw 8, 80, 14, 138, 37
-    dw 9, 138, 13, 139, 37
-    dw 10, 139, 12, 140, 37
     dw 96, 172, 156, 197, 15
     dw 97, 173, 155, 196, 0
     dw 172, 177, 233, 188, 15
@@ -68,9 +73,50 @@ table_ui:
     dw 262, 177, 292, 182, 0
     dw 308, 177, 320, 182, 0
 
+table_time:
+    dw 10, 20, 12, 21, 0
+    dw 9, 21, 13, 22, 0
+    dw 8, 22, 14, 138, 0
+    dw 9, 138, 13, 139, 0
+    dw 10, 139, 12, 140, 0
+    dw 8, 80, 14, 138, 37
+    dw 9, 138, 13, 139, 37
+    dw 10, 139, 12, 140, 37
+
+; wheel ring rows 137 to 164: left1, right1, left2, right2
+wheel_table:
+    dw 300, 301, 0, 0
+    dw 291, 310, 0, 0
+    dw 288, 313, 0, 0
+    dw 285, 316, 0, 0
+    dw 283, 318, 0, 0
+    dw 281, 292, 309, 320
+    dw 279, 288, 313, 320
+    dw 277, 286, 315, 320
+    dw 276, 284, 317, 320
+    dw 275, 282, 319, 320
+    dw 273, 280, 0, 0
+    dw 272, 279, 0, 0
+    dw 271, 277, 0, 0
+    dw 270, 276, 0, 0
+    dw 269, 275, 0, 0
+    dw 268, 274, 0, 0
+    dw 268, 273, 0, 0
+    dw 267, 272, 0, 0
+    dw 266, 271, 0, 0
+    dw 265, 270, 0, 0
+    dw 265, 270, 0, 0
+    dw 264, 269, 0, 0
+    dw 264, 268, 0, 0
+    dw 263, 268, 0, 0
+    dw 263, 267, 0, 0
+    dw 262, 267, 0, 0
+    dw 262, 266, 0, 0
+    dw 261, 266, 0, 0
+
 bonnet_table:
     db 20, 34, 48, 59, 68, 76, 84, 90, 96, 102, 108, 113
-    db 118, 123, 128, 132, 136, 141, 145, 149, 153, 156, 160
+    db 118, 123, 128, 132, 136, 141, 146, 151, 156, 160
 
 ; index, red, green, blue (0 to 63)
 palette:
@@ -86,7 +132,6 @@ palette:
     db 41, 8, 37, 37
     db 42, 54, 11, 11
 
-
 ; push order: color, right, left, bottom, top
 draw_rectangle:
     push bp
@@ -98,8 +143,9 @@ draw_rectangle:
     push di
     push es
 
-    mov ax, 0xA000
+    mov ax, [buf_seg]
     mov es, ax
+    cld
 
     mov bx, [bp+6]
     sub bx, [bp+4]
@@ -121,10 +167,7 @@ rect_row:
     cmp bx, 0
     jbe rect_exit
     mov cx, dx
-rect_col:
-    mov [es:di], al
-    add di, 1
-    loop rect_col
+    rep stosb
     add di, 320
     sub di, dx
     dec bx
@@ -139,9 +182,20 @@ rect_exit:
     pop bp
     ret 10
 
-; AX = left, CX = right, BX = y, DX = color
+; AX = left, CX = right, BX = y, DX = color (clipped to the screen)
 span:
     push ax
+    push cx
+    cmp ax, 0
+    jge span_left_ok
+    mov ax, 0
+span_left_ok:
+    cmp cx, 320
+    jle span_right_ok
+    mov cx, 320
+span_right_ok:
+    cmp cx, ax
+    jle span_skip
     push dx
     push cx
     push ax
@@ -150,11 +204,15 @@ span:
     push ax
     push bx
     call draw_rectangle
+span_skip:
+    pop cx
     pop ax
     ret
 
 ; SI = table, CX = number of rectangles
 draw_table:
+    push si
+    push cx
 table_loop:
     push word [si+8]
     push word [si+4]
@@ -164,20 +222,38 @@ table_loop:
     call draw_rectangle
     add si, 10
     loop table_loop
+    pop cx
+    pop si
     ret
 
+; road rows 87 to 164, shifted by the lane, 3 lanes, dashes scroll with dash_off
 draw_road:
     push ax
     push bx
     push cx
     push dx
     push si
-    push di
+
+    mov word [edge_left_w], 3
+    mov word [edge_right_w], 3
+    mov word [div_left_w], 2
+    mov word [div_right_w], 2
+    cmp word [lane], 0
+    jne road_width_lane2
+    mov word [edge_right_w], 5
+    mov word [div_right_w], 4
+road_width_lane2:
+    cmp word [lane], 2
+    jne road_width_done
+    mov word [edge_left_w], 5
+    mov word [div_left_w], 4
+road_width_done:
 
     mov bx, 87
 road_row:
     mov ax, bx
     sub ax, 87
+    mov [road_dy], ax
     mov cx, ax
     shr cx, 1
     add cx, ax
@@ -186,71 +262,113 @@ road_row:
     add cx, dx
     add cx, 8
     mov [road_half], cx
-    mov si, 160
-    sub si, cx
-    mov di, 160
-    add di, cx
 
-    mov ax, si
-    mov cx, di
-    mov dx, 35
-    call span
-
-    mov dx, 15
-    mov ax, si
-    mov cx, si
-    add cx, 3
-    call span
-
-    mov ax, di
-    sub ax, 3
-    mov cx, di
-    call span
-
-    mov ax, [dash_count]
-    add ax, 1
-    cmp ax, 15
-    jbe dash_keep
-    mov ax, 0
-dash_keep:
-    mov [dash_count], ax
-    cmp ax, 7
-    jbe dash_check
-    jmp road_next
-dash_check:
-    mov ax, bx
-    sub ax, 87
-    cmp ax, 6
-    jbe road_next
-    mov ax, [road_half]
+    mov ax, cx
     mov dx, 0
     mov cx, 3
     div cx
+    mov [road_third], ax
+
+    add ax, ax
     mov si, 160
+    cmp word [lane], 0
+    jne road_not_left
+    add si, ax
+    jmp road_center_done
+road_not_left:
+    cmp word [lane], 2
+    jne road_center_done
     sub si, ax
-    mov di, 160
-    add di, ax
-    mov dx, 15
+road_center_done:
+    mov [road_center], si
+
     mov ax, si
+    sub ax, [road_half]
     mov cx, si
-    add cx, 2
+    add cx, [road_half]
+    mov dx, 35
     call span
-    mov ax, di
-    mov cx, di
-    add cx, 2
+
+    mov ax, [road_center]
+    sub ax, [road_half]
+    mov cx, ax
+    add cx, [edge_left_w]
+    mov dx, 15
+    call span
+
+    mov cx, [road_center]
+    add cx, [road_half]
+    mov ax, cx
+    sub ax, [edge_right_w]
+    mov dx, 15
+    call span
+
+    mov ax, [road_dy]
+    cmp ax, 6
+    jbe road_next
+    add ax, [dash_off]
+    and ax, 15
+    cmp ax, 7
+    ja road_next
+
+    mov ax, [road_center]
+    sub ax, [road_third]
+    mov cx, ax
+    add cx, [div_left_w]
+    mov dx, 15
+    call span
+
+    mov ax, [road_center]
+    add ax, [road_third]
+    mov cx, ax
+    add cx, [div_right_w]
+    mov dx, 15
     call span
 road_next:
     add bx, 1
     cmp bx, 164
     jbe road_row
 
-    pop di
     pop si
     pop dx
     pop cx
     pop bx
     pop ax
     ret
+
+; the part of the steering wheel ring that sits above the dashboard
+draw_wheel_top:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    mov si, wheel_table
+    mov bx, 137
+    mov cx, 28
+wheel_loop:
+    push cx
+    mov ax, [si]
+    mov cx, [si+2]
+    mov dx, 0
+    call span
+    mov ax, [si+4]
+    mov cx, [si+6]
+    mov dx, 0
+    call span
+    add si, 8
+    add bx, 1
+    pop cx
+    loop wheel_loop
+
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
 
 draw_bonnet:
     push ax
@@ -262,7 +380,7 @@ draw_bonnet:
 
     mov si, bonnet_table
     mov bx, 143
-    mov cx, 23
+    mov cx, 22
 bonnet_loop:
     push cx
     mov ah, 0
@@ -287,7 +405,6 @@ bonnet_loop:
     pop ax
     ret
 
-; push order: color, r_inner, r_outer, cy, cx
 draw_ring:
     push bp
     mov bp, sp
@@ -299,7 +416,7 @@ draw_ring:
     push di
     push es
 
-    mov ax, 0xA000
+    mov ax, [buf_seg]
     mov es, ax
 
     mov ax, [bp+8]
@@ -447,81 +564,6 @@ glyph_end:
     pop ax
     ret
 
-; DH = row, DL = column, BL = color, SI = text
-print_at:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-    push di
-    push bp
-    push es
-
-    mov [text_color], bl
-    mov al, dl
-    mov ah, 0
-    add ax, ax
-    add ax, ax
-    add ax, ax
-    mov [text_x], ax
-    mov al, dh
-    mov ah, 0
-    add ax, ax
-    add ax, ax
-    add ax, ax
-    mov [text_y], ax
-
-    mov ax, 0x1130
-    mov bh, 3
-    int 0x10
-    mov [font_seg], es
-    mov [font_off], bp
-    mov word [glyph_cols], 8
-print_char:
-    mov al, [si]
-    cmp al, 0
-    jbe print_done
-    mov ah, 0
-    add ax, ax
-    add ax, ax
-    add ax, ax
-    add ax, [font_off]
-    mov bx, ax
-    mov es, [font_seg]
-    mov di, glyph_buf
-    mov cx, 8
-copy_font:
-    mov al, [es:bx]
-    mov [di], al
-    add bx, 1
-    add di, 1
-    loop copy_font
-    mov ax, 0xA000
-    mov es, ax
-    mov ax, [text_y]
-    mov cx, 320
-    mul cx
-    add ax, [text_x]
-    mov di, ax
-    mov bx, glyph_buf
-    mov dx, 8
-    call draw_glyph
-    add word [text_x], 8
-    add si, 1
-    jmp print_char
-print_done:
-    pop es
-    pop bp
-    pop di
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
-    ret
-
-; text_x, text_y, text_color set by caller, SI = small text (F=0 U=1 E=2 L=3, 9 = end)
 print_small:
     push ax
     push bx
@@ -531,7 +573,7 @@ print_small:
     push di
     push es
 
-    mov ax, 0xA000
+    mov ax, [buf_seg]
     mov es, ax
     mov word [glyph_cols], 3
 small_char:
@@ -567,25 +609,151 @@ small_done:
     pop ax
     ret
 
-start:
-    mov ax, 0x0013
+; DH = row, DL = column, BL = color, SI = text
+print_at:
+    push ax
+    mov [text_color], bl
+    mov al, dl
+    mov ah, 0
+    add ax, ax
+    add ax, ax
+    add ax, ax
+    mov [text_x], ax
+    mov al, dh
+    mov ah, 0
+    add ax, ax
+    add ax, ax
+    add ax, ax
+    mov [text_y], ax
+    pop ax
+    call print_text
+    ret
+
+; SI = text, drawn at text_x, text_y (text_x moves on)
+print_text:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push es
+
+    mov word [glyph_cols], 8
+print_char:
+    mov al, [si]
+    cmp al, 0
+    jbe print_done
+    mov ah, 0
+    add ax, ax
+    add ax, ax
+    add ax, ax
+    add ax, [font_off]
+    mov bx, ax
+    mov es, [font_seg]
+    mov di, glyph_buf
+    mov cx, 8
+copy_font:
+    mov al, [es:bx]
+    mov [di], al
+    add bx, 1
+    add di, 1
+    loop copy_font
+    mov ax, [buf_seg]
+    mov es, ax
+    mov ax, [text_y]
+    mov cx, 320
+    mul cx
+    add ax, [text_x]
+    mov di, ax
+    mov bx, glyph_buf
+    mov dx, 8
+    call draw_glyph
+    add word [text_x], 8
+    add si, 1
+    jmp print_char
+print_done:
+    pop es
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; AX = number, CX = minimum digits, returns SI = text
+number_to_text:
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    mov si, cx
+    mov di, num_buf
+    add di, 5
+    mov byte [di], 0
+    mov cx, 5
+number_digit:
+    mov dx, 0
+    mov bx, 10
+    div bx
+    add dl, 48
+    sub di, 1
+    mov [di], dl
+    loop number_digit
+    mov bx, 5
+    sub bx, si
+    mov si, num_buf
+number_skip:
+    cmp bx, 0
+    jbe number_done
+    cmp byte [si], 48
+    jne number_done
+    add si, 1
+    sub bx, 1
+    jmp number_skip
+number_done:
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+get_font:
+    push ax
+    push bx
+    push cx
+    push dx
+    push bp
+    push es
+    mov ax, 0x1130
+    mov bh, 3
     int 0x10
-    call set_palette
+    mov [font_seg], es
+    mov [font_off], bp
+    pop es
+    pop bp
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; draws everything that never changes
+draw_static:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
 
     mov si, table_bg
     mov cx, 2
     call draw_table
-
-    call draw_road
-
-    mov si, table_cars
-    mov cx, 12
-    call draw_table
-
-    call draw_bonnet
-
     mov si, table_ui
-    mov cx, 16
+    mov cx, 8
     call draw_table
 
     push word 0
@@ -594,7 +762,6 @@ start:
     push word 179
     push word 300
     call draw_ring
-
     push word 7
     push word 0
     push word 10
@@ -602,31 +769,17 @@ start:
     push word 300
     call draw_ring
 
-    mov dh, 0
-    mov dl, 4
-    mov bl, 15
-    mov si, s_dist
-    call print_at
-    mov dh, 1
-    mov dl, 4
-    mov bl, 39
-    mov si, s_score
-    call print_at
     mov dh, 1
     mov dl, 0
     mov bl, 15
     mov si, s_time
-    call print_at
-    mov dh, 22
-    mov dl, 14
-    mov bl, 39
-    mov si, s_speed
     call print_at
     mov dh, 23
     mov dl, 14
     mov bl, 15
     mov si, s_kmh
     call print_at
+
     mov byte [text_color], 15
     mov word [text_x], 173
     mov word [text_y], 170
@@ -641,9 +794,353 @@ start:
     mov si, sm_f
     call print_small
 
-    mov ah, 0
-    int 0x16
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
 
+draw_hud:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    push word 32
+    push word 200
+    push word 32
+    push word 16
+    push word 0
+    call draw_rectangle
+
+    mov dh, 0
+    mov dl, 4
+    mov bl, 15
+    mov si, s_dist
+    call print_at
+    mov ax, [distance]
+    mov cx, 1
+    call number_to_text
+    call print_text
+    mov si, s_dist2
+    call print_text
+
+    mov dh, 1
+    mov dl, 4
+    mov bl, 39
+    mov si, s_score
+    call print_at
+    mov ax, [score]
+    mov cx, 1
+    call number_to_text
+    call print_text
+
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+draw_speed:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    push word 0
+    push word 136
+    push word 112
+    push word 184
+    push word 176
+    call draw_rectangle
+
+    mov ax, [speed]
+    mov cx, 3
+    call number_to_text
+    mov dh, 22
+    mov dl, 14
+    mov bl, 39
+    call print_at
+
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; everything that changes, drawn into the back buffer
+draw_frame:
+    push word 33
+    push word 320
+    push word 0
+    push word 165
+    push word 87
+    call draw_rectangle
+
+    call draw_road
+    call draw_bonnet
+    call draw_wheel_top
+
+    mov si, table_time
+    mov cx, 8
+    call draw_table
+
+    call draw_hud
+    call draw_speed
+    ret
+
+; waits for the vertical retrace, then copies the back buffer to the screen
+flip:
+    push ax
+    push cx
+    push dx
+    push si
+    push di
+    push ds
+    push es
+
+    mov dx, 0x3DA
+flip_wait1:
+    in al, dx
+    and al, 8
+    jne flip_wait1
+flip_wait2:
+    in al, dx
+    and al, 8
+    je flip_wait2
+
+    mov ax, [buf_seg]
+    mov ds, ax
+    mov ax, 0xA000
+    mov es, ax
+    mov si, 0
+    mov di, 0
+    mov cx, 32000
+    cld
+    rep movsw
+
+    pop es
+    pop ds
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop ax
+    ret
+
+; keyboard handler: remembers which keys are held down (scan code + 128 = released)
+key_isr:
+    push ax
+    push ds
+    push cs
+    pop ds
+    in al, 0x60
+    mov ah, 1
+    cmp al, 128
+    jb isr_scan
+    mov ah, 0
+    sub al, 128
+isr_scan:
+    cmp al, 0x48
+    jne isr_not_up
+    mov [key_up], ah
+isr_not_up:
+    cmp al, 0x50
+    jne isr_not_down
+    mov [key_down], ah
+isr_not_down:
+    cmp al, 0x4B
+    jne isr_not_left
+    mov [key_left], ah
+isr_not_left:
+    cmp al, 0x4D
+    jne isr_not_right
+    mov [key_right], ah
+isr_not_right:
+    cmp al, 0x39
+    jne isr_not_space
+    mov [key_space], ah
+isr_not_space:
+    cmp al, 0x01
+    jne isr_end
+    mov [key_esc], ah
+isr_end:
+    mov al, 0x20
+    out 0x20, al
+    pop ds
+    pop ax
+    iret
+
+install_keys:
+    push ax
+    push bx
+    push dx
+    push es
+    mov ax, 0x3509
+    int 0x21
+    mov [old_off], bx
+    mov [old_seg], es
+    mov dx, key_isr
+    mov ax, 0x2509
+    int 0x21
+    pop es
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+restore_keys:
+    push ax
+    push dx
+    push ds
+    mov dx, [old_off]
+    mov ax, [old_seg]
+    mov ds, ax
+    mov ax, 0x2509
+    int 0x21
+    pop ds
+    pop dx
+    pop ax
+    ret
+
+; lane changes happen once per key press, not while held
+read_keys:
+    push ax
+    push bx
+    cmp byte [key_esc], 0
+    je rk_esc_done
+    mov word [quit], 1
+rk_esc_done:
+    cmp byte [key_left], 0
+    je rk_left_up
+    cmp byte [left_held], 0
+    jne rk_right
+    mov byte [left_held], 1
+    mov bx, [lane]
+    cmp bx, 0
+    jbe rk_right
+    sub bx, 1
+    mov [lane], bx
+    jmp rk_right
+rk_left_up:
+    mov byte [left_held], 0
+rk_right:
+    cmp byte [key_right], 0
+    je rk_right_up
+    cmp byte [right_held], 0
+    jne rk_down
+    mov byte [right_held], 1
+    mov bx, [lane]
+    cmp bx, 2
+    jae rk_down
+    add bx, 1
+    mov [lane], bx
+    jmp rk_down
+rk_right_up:
+    mov byte [right_held], 0
+rk_down:
+    cmp byte [key_down], 0
+    je rk_done
+    cmp word [speed], 0
+    jne rk_done
+    mov bx, [dash_off]
+    add bx, 1
+    cmp bx, 16
+    jb rk_down_store
+    mov bx, 0
+rk_down_store:
+    mov [dash_off], bx
+rk_done:
+    pop bx
+    pop ax
+    ret
+
+update_game:
+    push ax
+    push bx
+
+    mov ax, [speed]
+    cmp byte [key_space], 0
+    je upd_no_space
+    cmp ax, 2
+    ja upd_brake
+    mov ax, 2
+upd_brake:
+    sub ax, 2
+    jmp upd_store
+upd_no_space:
+    cmp byte [key_up], 0
+    je upd_coast
+    add ax, 2
+    cmp ax, 120
+    jbe upd_store
+    mov ax, 120
+    jmp upd_store
+upd_coast:
+    mov bx, [drag_count]
+    add bx, 1
+    cmp bx, 2
+    jb upd_drag_save
+    mov bx, 0
+    cmp ax, 0
+    je upd_drag_save
+    sub ax, 1
+upd_drag_save:
+    mov [drag_count], bx
+upd_store:
+    mov [speed], ax
+
+    mov ax, [dash_acc]
+    add ax, [speed]
+dash_more:
+    cmp ax, 23
+    jbe dash_stop
+    sub ax, 24
+    mov bx, [dash_off]
+    cmp bx, 0
+    ja dash_dec
+    mov bx, 16
+dash_dec:
+    sub bx, 1
+    mov [dash_off], bx
+    jmp dash_more
+dash_stop:
+    mov [dash_acc], ax
+
+    pop bx
+    pop ax
+    ret
+
+start:
+    mov ax, 0x0013
+    int 0x10
+    call set_palette
+    call get_font
+    call draw_static
+    call install_keys
+
+game_loop:
+    mov ah, 0
+    int 0x1A
+    mov [last_tick], dx
+    call read_keys
+    call update_game
+    call draw_frame
+    call flip
+wait_tick:
+    mov ah, 0
+    int 0x1A
+    cmp dx, [last_tick]
+    je wait_tick
+    cmp word [quit], 0
+    je game_loop
+
+    call restore_keys
     mov ax, 0x0003
     int 0x10
     mov ax, 0x4c00
