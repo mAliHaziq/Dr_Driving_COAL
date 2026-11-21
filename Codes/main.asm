@@ -1,3 +1,5 @@
+; Dr. Driving Lite - Phase 2, Part 2
+; nasm -f bin phase2.asm -o phase2.com
 [org 0x0100]
 
 jmp start
@@ -42,6 +44,25 @@ left_held   db 0
 right_held  db 0
 old_off     dw 0
 old_seg     dw 0
+pattern_pos dw 0
+bounce      dw 0
+car_acc     dw 0
+lane_pos    dw 8
+car_x       dw 0
+car_w       dw 0
+car_h       dw 0
+car_top     dw 0
+car_bot     dw 0
+car_lw      dw 0
+
+; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
+; z values are 150 apart and wrap around together, so the gaps never change
+cars:
+    dw 2, 250, 40, 0
+    dw 0, 400, 41, 0
+    dw 2, 550, 42, 0
+
+lane_pattern db 1, 0, 2, 1, 2, 0, 1, 2, 0, 2, 1, 0
 
 s_dist  db 'DIST ', 0
 s_dist2 db '/1000 m', 0
@@ -226,7 +247,7 @@ table_loop:
     pop si
     ret
 
-; road rows 87 to 164, shifted by the lane, 3 lanes, dashes scroll with dash_off
+; road rows 87 to 164, shifted by the lane, 3 lanes, dashes in perspective (solid near the horizon)
 draw_road:
     push ax
     push bx
@@ -234,26 +255,33 @@ draw_road:
     push dx
     push si
 
-    mov word [edge_left_w], 3
-    mov word [edge_right_w], 3
-    mov word [div_left_w], 2
-    mov word [div_right_w], 2
-    cmp word [lane], 0
-    jne road_width_lane2
-    mov word [edge_right_w], 5
-    mov word [div_right_w], 4
-road_width_lane2:
-    cmp word [lane], 2
-    jne road_width_done
-    mov word [edge_left_w], 5
-    mov word [div_left_w], 4
-road_width_done:
-
     mov bx, 87
 road_row:
     mov ax, bx
     sub ax, 87
     mov [road_dy], ax
+    mov word [edge_left_w], 3
+    mov word [edge_right_w], 3
+    mov word [div_left_w], 2
+    mov word [div_right_w], 2
+    cmp ax, 24
+    jae road_width_lane
+    mov word [edge_left_w], 2
+    mov word [edge_right_w], 2
+    mov word [div_left_w], 1
+    mov word [div_right_w], 1
+    jmp road_width_done
+road_width_lane:
+    cmp word [lane_pos], 4
+    ja road_width_lane2
+    mov word [edge_right_w], 5
+    mov word [div_right_w], 4
+road_width_lane2:
+    cmp word [lane_pos], 12
+    jb road_width_done
+    mov word [edge_left_w], 5
+    mov word [div_left_w], 4
+road_width_done:
     mov cx, ax
     shr cx, 1
     add cx, ax
@@ -269,16 +297,21 @@ road_row:
     div cx
     mov [road_third], ax
 
-    add ax, ax
     mov si, 160
-    cmp word [lane], 0
-    jne road_not_left
-    add si, ax
-    jmp road_center_done
-road_not_left:
-    cmp word [lane], 2
-    jne road_center_done
+    mov cx, [lane_pos]
+    cmp cx, 8
+    jb road_shift_right
+    sub cx, 8
+    mul cx
+    shr ax, 2
     sub si, ax
+    jmp road_center_done
+road_shift_right:
+    mov cx, 8
+    sub cx, [lane_pos]
+    mul cx
+    shr ax, 2
+    add si, ax
 road_center_done:
     mov [road_center], si
 
@@ -303,13 +336,18 @@ road_center_done:
     mov dx, 15
     call span
 
-    mov ax, [road_dy]
-    cmp ax, 6
-    jbe road_next
+    mov cx, [road_dy]
+    cmp cx, 15
+    jbe road_dash
+    add cx, 5
+    mov ax, 5200
+    mov dx, 0
+    div cx
     add ax, [dash_off]
-    and ax, 15
-    cmp ax, 7
+    and ax, 31
+    cmp ax, 15
     ja road_next
+road_dash:
 
     mov ax, [road_center]
     sub ax, [road_third]
@@ -332,6 +370,184 @@ road_next:
     pop si
     pop dx
     pop cx
+    pop bx
+    pop ax
+    ret
+
+; AX = left, CX = right, BX = top, DI = bottom, DX = color
+fill_rows:
+    push bx
+fill_rows_loop:
+    cmp bx, di
+    jae fill_rows_done
+    cmp bx, 165
+    jae fill_rows_done
+    call span
+    add bx, 1
+    jmp fill_rows_loop
+fill_rows_done:
+    pop bx
+    ret
+
+; SI = car record, drawn with the same perspective as the road
+draw_car:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    mov cx, [si+2]
+    add cx, [si+6]
+    mov ax, 5200
+    mov dx, 0
+    div cx
+    sub ax, 5
+    mov bx, ax
+    cmp bx, 8
+    jl draw_car_end
+    mov ax, bx
+    add ax, 87
+    mov [car_bot], ax
+
+    mov ax, bx
+    shr ax, 1
+    add ax, bx
+    mov dx, bx
+    shr dx, 3
+    add ax, dx
+    add ax, 8
+    mov dx, 0
+    mov cx, 3
+    div cx
+    mov dx, ax
+    shr dx, 1
+    add dx, 2
+    mov [car_w], dx
+    mov cx, [si]
+    shl cx, 3
+    mov bx, 160
+    cmp cx, [lane_pos]
+    jb car_x_left
+    sub cx, [lane_pos]
+    mul cx
+    shr ax, 2
+    add bx, ax
+    jmp car_x_done
+car_x_left:
+    mov dx, [lane_pos]
+    sub dx, cx
+    mov cx, dx
+    mul cx
+    shr ax, 2
+    sub bx, ax
+car_x_done:
+    mov [car_x], bx
+
+    mov ax, [car_w]
+    add ax, 2
+    mov [car_h], ax
+    mov bx, [car_bot]
+    sub bx, ax
+    mov [car_top], bx
+
+    mov ax, [car_x]
+    sub ax, [car_w]
+    mov cx, [car_x]
+    add cx, [car_w]
+    mov bx, [car_top]
+    mov di, [car_bot]
+    mov dx, [si+4]
+    call fill_rows
+
+    mov dx, [car_w]
+    shr dx, 1
+    mov ax, [car_w]
+    shr ax, 3
+    add dx, ax
+    add dx, 1
+    mov ax, [car_x]
+    sub ax, dx
+    mov cx, [car_x]
+    add cx, dx
+    mov bx, [car_h]
+    shr bx, 3
+    add bx, [car_top]
+    mov di, [car_h]
+    shr di, 1
+    add di, [car_top]
+    mov dx, 0
+    call fill_rows
+
+    mov ax, [car_h]
+    mov dx, 0
+    mov cx, 6
+    div cx
+    mov di, [car_bot]
+    sub di, ax
+    mov bx, di
+    sub bx, ax
+    sub bx, 1
+    mov dx, [car_w]
+    shr dx, 2
+    add dx, 1
+    mov [car_lw], dx
+    mov ax, [car_x]
+    sub ax, [car_w]
+    add ax, 1
+    mov cx, ax
+    add cx, [car_lw]
+    mov dx, 4
+    cmp word [si+4], 42
+    jne car_light_color
+    mov dx, 14
+car_light_color:
+    call fill_rows
+    mov cx, [car_x]
+    add cx, [car_w]
+    sub cx, 1
+    mov ax, cx
+    sub ax, [car_lw]
+    call fill_rows
+
+draw_car_end:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+draw_cars:
+    push cx
+    push si
+    mov si, cars
+    mov cx, 3
+draw_cars_loop:
+    call draw_car
+    add si, 8
+    loop draw_cars_loop
+    pop si
+    pop cx
+    ret
+
+; SI = car record: takes the next lane from the pattern
+new_lane:
+    push ax
+    push bx
+    mov word [si+6], 0
+    mov bx, [pattern_pos]
+    mov al, [lane_pattern+bx]
+    mov ah, 0
+    mov [si], ax
+    add bx, 1
+    cmp bx, 12
+    jb new_lane_store
+    mov bx, 0
+new_lane_store:
+    mov [pattern_pos], bx
     pop bx
     pop ax
     ret
@@ -883,6 +1099,7 @@ draw_frame:
     call draw_rectangle
 
     call draw_road
+    call draw_cars
     call draw_bonnet
     call draw_wheel_top
 
@@ -1049,11 +1266,8 @@ rk_down:
     cmp word [speed], 0
     jne rk_done
     mov bx, [dash_off]
-    add bx, 1
-    cmp bx, 16
-    jb rk_down_store
-    mov bx, 0
-rk_down_store:
+    sub bx, 1
+    and bx, 31
     mov [dash_off], bx
 rk_done:
     pop bx
@@ -1095,23 +1309,122 @@ upd_drag_save:
 upd_store:
     mov [speed], ax
 
+    mov ax, [lane]
+    shl ax, 3
+    mov bx, [lane_pos]
+    cmp bx, ax
+    je lane_pos_done
+    jb lane_pos_up
+    sub bx, 2
+    jmp lane_pos_store
+lane_pos_up:
+    add bx, 2
+lane_pos_store:
+    mov [lane_pos], bx
+lane_pos_done:
+
+    cmp word [bounce], 0
+    je dash_back_done
+    mov bx, [dash_off]
+    sub bx, 6
+    and bx, 31
+    mov [dash_off], bx
+dash_back_done:
+
+    pop bx
+    pop ax
+    ret
+
+; cars come closer (z gets smaller), a car near the bonnet in our lane is a crash
+update_cars:
+    push ax
+    push bx
+    push cx
+    push si
+
+    mov bx, 0
     mov ax, [dash_acc]
     add ax, [speed]
-dash_more:
-    cmp ax, 23
-    jbe dash_stop
-    sub ax, 24
-    mov bx, [dash_off]
-    cmp bx, 0
-    ja dash_dec
-    mov bx, 16
-dash_dec:
-    sub bx, 1
-    mov [dash_off], bx
-    jmp dash_more
-dash_stop:
+road_acc_more:
+    cmp ax, 11
+    jbe road_acc_stop
+    sub ax, 12
+    add bx, 1
+    jmp road_acc_more
+road_acc_stop:
     mov [dash_acc], ax
+    add bx, [dash_off]
+    and bx, 31
+    mov [dash_off], bx
 
+    mov bx, 0
+    mov ax, [car_acc]
+    add ax, [speed]
+car_acc_more:
+    cmp ax, 19
+    jbe car_acc_stop
+    sub ax, 20
+    add bx, 1
+    jmp car_acc_more
+car_acc_stop:
+    mov [car_acc], ax
+    mov si, cars
+    mov cx, 3
+car_move:
+    cmp word [bounce], 0
+    je car_forward
+    add word [si+2], 4
+    jmp car_push
+car_forward:
+    sub [si+2], bx
+car_push:
+    cmp word [si+6], 0
+    je car_wrap
+    cmp word [si+6], 600
+    jae car_wrap
+    add word [si+6], 24
+car_wrap:
+    mov ax, [si+2]
+    cmp ax, 44
+    jge car_hit_test
+    add ax, 450
+    mov [si+2], ax
+    call new_lane
+    jmp car_move_next
+car_hit_test:
+    cmp word [si+6], 0
+    jne car_move_next
+    cmp ax, 60
+    jl car_move_next
+    cmp ax, 86
+    jg car_move_next
+    mov ax, [si]
+    shl ax, 3
+    sub ax, [lane_pos]
+    cmp ax, 4
+    jg car_move_next
+    cmp ax, -4
+    jl car_move_next
+    mov word [speed], 0
+    mov word [bounce], 7
+    mov word [si+6], 8
+    mov ax, [score]
+    cmp ax, 50
+    jae car_penalty
+    mov ax, 50
+car_penalty:
+    sub ax, 50
+    mov [score], ax
+car_move_next:
+    add si, 8
+    loop car_move
+
+    cmp word [bounce], 0
+    je car_bounce_done
+    sub word [bounce], 1
+car_bounce_done:
+    pop si
+    pop cx
     pop bx
     pop ax
     ret
@@ -1130,6 +1443,7 @@ game_loop:
     mov [last_tick], dx
     call read_keys
     call update_game
+    call update_cars
     call draw_frame
     call flip
 wait_tick:
