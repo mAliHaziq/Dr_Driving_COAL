@@ -40,8 +40,13 @@ key_space   db 0
 key_esc     db 0
 key_f       db 0
 key_d       db 0
+key_r       db 0
+key_shift   db 0
+key_ctrl     db 0
+key_zero    db 0
 f_held      db 0
 d_held      db 0
+r_held      db 0
 left_held   db 0
 right_held  db 0
 old_off     dw 0
@@ -61,6 +66,7 @@ dist_acc    dw 0
 fuel_acc    dw 0
 time_count  dw 0
 time_top    dw 0
+restart     dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z values are 150 apart and wrap around together, so the gaps never change
@@ -79,7 +85,8 @@ s_kmh   db 'km/h', 0
 s_win   db 'Level Complete', 0
 s_timeup db "Time's Up", 0
 s_nofuel db 'Out of Fuel', 0
-s_press db 'Press SPACE', 0
+s_restart db 'R to restart', 0
+s_exit  db 'SPACE to exit', 0
 sm_fuel db 0, 1, 2, 3, 9
 sm_e    db 2, 9
 sm_f    db 0, 9
@@ -1306,8 +1313,24 @@ isr_not_esc:
     mov [key_f], ah
 isr_not_f:
     cmp al, 0x20
-    jne isr_end
+    jne isr_not_d
     mov [key_d], ah
+isr_not_d:
+    cmp al, 0x13
+    jne isr_not_r
+    mov [key_r], ah
+isr_not_r:
+    cmp al, 0x2A
+    jne isr_not_shift
+    mov [key_shift], ah
+isr_not_shift:
+    cmp al, 0x1D
+    jne isr_not_ctrl
+    mov [key_ctrl], ah
+isr_not_ctrl:
+    cmp al, 0x0B
+    jne isr_end
+    mov [key_zero], ah
 isr_end:
     mov al, 0x20
     out 0x20, al
@@ -1375,6 +1398,21 @@ rk_d:
 rk_d_up:
     mov byte [d_held], 0
 rk_cheats_done:
+    cmp byte [key_zero], 0
+    je rk_zero_done
+    mov word [distance], 0
+rk_zero_done:
+    cmp byte [key_r], 0
+    je rk_r_up
+    cmp byte [r_held], 0
+    jne rk_r_done
+    mov byte [r_held], 1
+    mov word [restart], 1
+    mov word [quit], 1
+    jmp rk_r_done
+rk_r_up:
+    mov byte [r_held], 0
+rk_r_done:
     cmp byte [key_left], 0
     je rk_left_up
     cmp byte [left_held], 0
@@ -1419,8 +1457,21 @@ rk_done:
 update_game:
     push ax
     push bx
+    push cx
 
     mov ax, [speed]
+    mov bx, 120
+    mov cx, 2
+    cmp byte [key_shift], 0
+    je upd_check_ctrl
+    mov bx, 240
+    mov cx, 4
+upd_check_ctrl:
+    cmp byte [key_ctrl], 0
+    je upd_cap_set
+    mov bx, 360
+    mov cx, 6
+upd_cap_set:
     cmp byte [key_space], 0
     je upd_no_space
     cmp ax, 2
@@ -1430,12 +1481,20 @@ upd_brake:
     sub ax, 2
     jmp upd_store
 upd_no_space:
+    cmp ax, bx
+    jbe upd_not_over
+    sub ax, 4
+    cmp ax, bx
+    jae upd_store
+    mov ax, bx
+    jmp upd_store
+upd_not_over:
     cmp byte [key_up], 0
     je upd_coast
-    add ax, 2
-    cmp ax, 120
+    add ax, cx
+    cmp ax, bx
     jbe upd_store
-    mov ax, 120
+    mov ax, bx
     jmp upd_store
 upd_coast:
     mov bx, [drag_count]
@@ -1473,6 +1532,7 @@ lane_pos_done:
     mov [dash_off], bx
 dash_back_done:
 
+    pop cx
     pop bx
     pop ax
     ret
@@ -1644,13 +1704,13 @@ draw_end_box:
     push word 15
     push word 256
     push word 64
-    push word 104
+    push word 112
     push word 64
     call draw_rectangle
     push word 36
     push word 254
     push word 66
-    push word 102
+    push word 110
     push word 66
     call draw_rectangle
 
@@ -1675,7 +1735,12 @@ box_print:
     mov dh, 11
     mov dl, 14
     mov bl, 15
-    mov si, s_press
+    mov si, s_restart
+    call print_at
+    mov dh, 12
+    mov dl, 13
+    mov bl, 15
+    mov si, s_exit
     call print_at
 
     pop si
@@ -1684,17 +1749,27 @@ box_print:
     pop ax
     ret
 
-; waits until SPACE is pressed (and let go)
-wait_space:
-ws_release:
+; waits for R (sets restart) or SPACE (exit)
+wait_choice:
+wc_release:
     cmp byte [key_space], 0
-    jne ws_release
-ws_press:
+    jne wc_release
+    cmp byte [key_r], 0
+    jne wc_release
+wc_press:
+    cmp byte [key_r], 0
+    jne wc_restart
     cmp byte [key_space], 0
-    je ws_press
-ws_release2:
+    je wc_press
+wc_release2:
     cmp byte [key_space], 0
-    jne ws_release2
+    jne wc_release2
+    ret
+wc_restart:
+    mov word [restart], 1
+wc_release3:
+    cmp byte [key_r], 0
+    jne wc_release3
     ret
 
 reset_game:
@@ -1707,6 +1782,7 @@ reset_game:
     mov word [drag_count], 0
     mov word [quit], 0
     mov word [result], 0
+    mov word [restart], 0
     mov word [dash_acc], 0
     mov word [dash_off], 0
     mov word [pattern_pos], 0
@@ -1751,11 +1827,15 @@ wait_tick:
     cmp word [quit], 0
     je game_loop
 
+    cmp word [restart], 0
+    jne run_highway
     cmp word [result], 0
     je run_highway_end
     call draw_end_box
     call flip
-    call wait_space
+    call wait_choice
+    cmp word [restart], 0
+    jne run_highway
 run_highway_end:
     ret
 
