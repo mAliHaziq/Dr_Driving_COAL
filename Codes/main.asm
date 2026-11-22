@@ -38,6 +38,10 @@ key_left    db 0
 key_right   db 0
 key_space   db 0
 key_esc     db 0
+key_f       db 0
+key_d       db 0
+f_held      db 0
+d_held      db 0
 left_held   db 0
 right_held  db 0
 old_off     dw 0
@@ -1294,8 +1298,16 @@ isr_not_right:
     mov [key_space], ah
 isr_not_space:
     cmp al, 0x01
-    jne isr_end
+    jne isr_not_esc
     mov [key_esc], ah
+isr_not_esc:
+    cmp al, 0x21
+    jne isr_not_f
+    mov [key_f], ah
+isr_not_f:
+    cmp al, 0x20
+    jne isr_end
+    mov [key_d], ah
 isr_end:
     mov al, 0x20
     out 0x20, al
@@ -1343,6 +1355,26 @@ read_keys:
     je rk_esc_done
     mov word [quit], 1
 rk_esc_done:
+    cmp byte [key_f], 0
+    je rk_f_up
+    cmp byte [f_held], 0
+    jne rk_d
+    mov byte [f_held], 1
+    mov word [fuel], 100
+    jmp rk_d
+rk_f_up:
+    mov byte [f_held], 0
+rk_d:
+    cmp byte [key_d], 0
+    je rk_d_up
+    cmp byte [d_held], 0
+    jne rk_cheats_done
+    mov byte [d_held], 1
+    shr word [fuel], 1
+    jmp rk_cheats_done
+rk_d_up:
+    mov byte [d_held], 0
+rk_cheats_done:
     cmp byte [key_left], 0
     je rk_left_up
     cmp byte [left_held], 0
@@ -1539,7 +1571,7 @@ car_bounce_done:
     pop ax
     ret
 
-; distance (1 m per 80 speed units, score +1 per m), fuel (1 per 1200 speed units), time (1 per 15 frames)
+; distance (1 m per 80 speed units, score +1 per m), fuel (1 per 800 speed units), time (1 per 15 frames)
 update_status:
     push ax
 
@@ -1560,9 +1592,9 @@ dist_stop:
     mov ax, [fuel_acc]
     add ax, [speed]
 fuel_more:
-    cmp ax, 1199
+    cmp ax, 799
     jbe fuel_stop
-    sub ax, 1200
+    sub ax, 800
     cmp word [fuel], 0
     je fuel_more
     sub word [fuel], 1
