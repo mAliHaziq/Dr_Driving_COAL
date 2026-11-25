@@ -42,7 +42,7 @@ key_f       db 0
 key_d       db 0
 key_r       db 0
 key_shift   db 0
-key_ctrl     db 0
+key_ctrl    db 0
 key_zero    db 0
 f_held      db 0
 d_held      db 0
@@ -53,6 +53,7 @@ old_off     dw 0
 old_seg     dw 0
 pattern_pos dw 0
 bounce      dw 0
+reversing   dw 0
 car_acc     dw 0
 lane_pos    dw 8
 car_x       dw 0
@@ -69,11 +70,11 @@ time_top    dw 0
 restart     dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
-; z values are 150 apart and wrap around together, so the gaps never change
+; z stays between 44 and 493 and wraps both ways, cars are 150 apart
 cars:
     dw 2, 250, 40, 0
     dw 0, 400, 41, 0
-    dw 2, 550, 42, 0
+    dw 2, 100, 42, 0
 
 lane_pattern db 1, 0, 2, 1, 2, 0, 1, 2, 0, 2, 1, 0
 
@@ -1441,14 +1442,18 @@ rk_right:
 rk_right_up:
     mov byte [right_held], 0
 rk_down:
+    mov word [reversing], 0
     cmp byte [key_down], 0
     je rk_done
+    cmp byte [key_up], 0
+    jne rk_done
     cmp word [speed], 0
     jne rk_done
-    mov bx, [dash_off]
-    sub bx, 1
-    and bx, 31
-    mov [dash_off], bx
+    cmp word [bounce], 0
+    jne rk_done
+	cmp word [distance], 0
+    je rk_done
+    mov word [reversing], 1
 rk_done:
     pop bx
     pop ax
@@ -1474,11 +1479,14 @@ upd_check_ctrl:
 upd_cap_set:
     cmp byte [key_space], 0
     je upd_no_space
-    cmp ax, 2
+    cmp ax, 3
     ja upd_brake
-    mov ax, 2
+    mov ax, 3
 upd_brake:
-    sub ax, 2
+    sub ax, 3
+    cmp ax, 120
+    jbe upd_store
+    sub ax, 3
     jmp upd_store
 upd_no_space:
     cmp ax, bx
@@ -1532,12 +1540,21 @@ lane_pos_done:
     mov [dash_off], bx
 dash_back_done:
 
+    cmp word [reversing], 0
+    je dash_rev_done
+    mov bx, [dash_off]
+    sub bx, 3
+    and bx, 31
+    mov [dash_off], bx
+dash_rev_done:
+
     pop cx
     pop bx
     pop ax
     ret
 
 ; cars come closer (z gets smaller), a car near the bonnet in our lane is a crash
+; when reversing they move away instead (z gets bigger) and no crash can happen
 update_cars:
     push ax
     push bx
@@ -1574,8 +1591,13 @@ car_acc_stop:
     mov cx, 3
 car_move:
     cmp word [bounce], 0
-    je car_forward
+    je car_not_bounce
     add word [si+2], 4
+    jmp car_push
+car_not_bounce:
+    cmp word [reversing], 0
+    je car_forward
+    add word [si+2], 2
     jmp car_push
 car_forward:
     sub [si+2], bx
@@ -1588,12 +1610,21 @@ car_push:
 car_wrap:
     mov ax, [si+2]
     cmp ax, 44
-    jge car_hit_test
+    jge car_far_test
     add ax, 450
     mov [si+2], ax
     call new_lane
     jmp car_move_next
+car_far_test:
+    cmp ax, 494
+    jl car_hit_test
+    mov word [si+2], 493
+    jmp car_move_next
 car_hit_test:
+    cmp word [reversing], 0
+    jne car_move_next
+    cmp word [bounce], 0
+    jne car_move_next
     cmp word [si+6], 0
     jne car_move_next
     cmp ax, 60
@@ -1619,7 +1650,10 @@ car_penalty:
     mov [score], ax
 car_move_next:
     add si, 8
-    loop car_move
+    sub cx, 1
+    jz car_loop_done
+    jmp car_move
+car_loop_done:
 
     cmp word [bounce], 0
     je car_bounce_done
@@ -1632,9 +1666,23 @@ car_bounce_done:
     ret
 
 ; distance (1 m per 80 speed units, score +1 per m), fuel (1 per 800 speed units), time (1 per 15 frames)
+; reversing: distance and score go down 1 per 2 frames (not below 0)
 update_status:
     push ax
 
+    cmp word [reversing], 0
+    je dist_forward
+    add word [dist_acc], 40
+    cmp word [dist_acc], 79
+    jbe dist_forward
+    sub word [dist_acc], 80
+    cmp word [distance], 0
+    je dist_forward
+    sub word [distance], 1
+    cmp word [score], 0
+    je dist_forward
+    sub word [score], 1
+dist_forward:
     mov ax, [dist_acc]
     add ax, [speed]
 dist_more:
@@ -1787,6 +1835,7 @@ reset_game:
     mov word [dash_off], 0
     mov word [pattern_pos], 0
     mov word [bounce], 0
+    mov word [reversing], 0
     mov word [car_acc], 0
     mov word [lane_pos], 8
     mov word [dist_acc], 0
@@ -1799,7 +1848,7 @@ reset_game:
     mov word [cars+10], 400
     mov word [cars+14], 0
     mov word [cars+16], 2
-    mov word [cars+18], 550
+    mov word [cars+18], 100
     mov word [cars+22], 0
     ret
 
