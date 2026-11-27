@@ -73,6 +73,13 @@ time_top    dw 0
 restart     dw 0
 score_half  dw 0
 level       dw 1
+park_dist   dw 256
+park_x      dw 0
+park_acc    dw 0
+map_rec     dw 0, 0, 0, 0, 0
+bay_top     dw 0
+bay_bot     dw 0
+bay_cx      dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -1142,6 +1149,10 @@ draw_speed:
     call draw_rectangle
 
     mov ax, [speed]
+    cmp word [reversing], 0
+    je speed_shown
+    mov ax, 10
+speed_shown:
     mov cx, 3
     call number_to_text
     mov dh, 22
@@ -1725,7 +1736,7 @@ car_bounce_done:
     pop ax
     ret
 
-; distance (1 m per 80 speed units), fuel (1 per 800 speed units), time (1 per 15 frames)
+; distance (1 m per 80 speed units), then fuel and time through update_fuel_time
 ; score per metre: 1.5 up to speed 120, 2 up to 240, 3 above (counted in halves)
 ; reversing: distance goes down 1 per 2 frames, the score stays
 update_status:
@@ -1768,8 +1779,19 @@ score_add:
 dist_stop:
     mov [dist_acc], ax
 
+    call update_fuel_time
+    pop bx
+    pop ax
+    ret
+
+; fuel (1 per 800 speed units, reversing counts as speed 10), time (1 per 15 frames)
+update_fuel_time:
+    push ax
     mov ax, [fuel_acc]
     add ax, [speed]
+    cmp word [reversing], 0
+    je fuel_more
+    add ax, 10
 fuel_more:
     cmp ax, 799
     jbe fuel_stop
@@ -1789,7 +1811,6 @@ fuel_stop:
     je time_done
     sub word [time_left], 1
 time_done:
-    pop bx
     pop ax
     ret
 
@@ -2115,6 +2136,114 @@ menu_one:
 menu_exit:
     ret
 
+; push order: color, right, left, bottom, top (clipped to x 0-320 and y 0-165)
+draw_rect_clip:
+    push bp
+    mov bp, sp
+    push ax
+    push bx
+    push cx
+    push dx
+    mov ax, [bp+4]
+    cmp ax, 0
+    jge rc_top_ok
+    mov ax, 0
+rc_top_ok:
+    mov bx, [bp+6]
+    cmp bx, 165
+    jle rc_bottom_ok
+    mov bx, 165
+rc_bottom_ok:
+    cmp bx, ax
+    jle rc_skip
+    mov cx, [bp+8]
+    cmp cx, 0
+    jge rc_left_ok
+    mov cx, 0
+rc_left_ok:
+    mov dx, [bp+10]
+    cmp dx, 320
+    jle rc_right_ok
+    mov dx, 320
+rc_right_ok:
+    cmp dx, cx
+    jle rc_skip
+    push word [bp+12]
+    push dx
+    push cx
+    push bx
+    push ax
+    call draw_rectangle
+rc_skip:
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 10
+
+; AX = x, BX = y in the scene layout -> AX, BX on the screen (perspective from park_dist, park_x)
+; imul / idiv: signed multiply / divide, DX:AX = AX * operand, then AX = DX:AX / operand
+map_point:
+    push cx
+    push dx
+    sub ax, 160
+    sub ax, [park_x]
+    mov cx, 256
+    imul cx
+    idiv word [park_dist]
+    add ax, 160
+    push ax
+    mov ax, bx
+    sub ax, 80
+    mov cx, 256
+    imul cx
+    idiv word [park_dist]
+    add ax, 80
+    mov bx, ax
+    pop ax
+    pop dx
+    pop cx
+    ret
+
+; SI = record (left, top, right, bottom, color) -> map_rec with the corners on the screen
+map_record:
+    push ax
+    push bx
+    mov ax, [si]
+    mov bx, [si+2]
+    call map_point
+    mov [map_rec], ax
+    mov [map_rec+2], bx
+    mov ax, [si+4]
+    mov bx, [si+6]
+    call map_point
+    mov [map_rec+4], ax
+    mov [map_rec+6], bx
+    mov ax, [si+8]
+    mov [map_rec+8], ax
+    pop bx
+    pop ax
+    ret
+
+; SI = table of scene rectangles, CX = count: each one mapped and clipped
+draw_scene_table:
+    push cx
+    push si
+scene_loop:
+    call map_record
+    push word [map_rec+8]
+    push word [map_rec+4]
+    push word [map_rec]
+    push word [map_rec+6]
+    push word [map_rec+2]
+    call draw_rect_clip
+    add si, 10
+    loop scene_loop
+    pop si
+    pop cx
+    ret
+
 ; SI = record (left, top, right, bottom, color): body, window, two tail lights
 draw_park_car:
     push ax
@@ -2128,7 +2257,7 @@ draw_park_car:
     push word [si]
     push word [si+6]
     push word [si+2]
-    call draw_rectangle
+    call draw_rect_clip
 
     mov bx, [si+4]
     sub bx, [si]
@@ -2152,7 +2281,7 @@ draw_park_car:
     mov ax, [si+2]
     add ax, 2
     push ax
-    call draw_rectangle
+    call draw_rect_clip
 
     shr bx, 3
     add bx, 2
@@ -2179,7 +2308,7 @@ park_light_color:
     sub ax, 1
     push ax
     push dx
-    call draw_rectangle
+    call draw_rect_clip
 
     push di
     mov ax, [si+4]
@@ -2191,7 +2320,7 @@ park_light_color:
     sub ax, 1
     push ax
     push dx
-    call draw_rectangle
+    call draw_rect_clip
 
     pop di
     pop dx
@@ -2200,43 +2329,82 @@ park_light_color:
     pop ax
     ret
 
-; the green bay: a trapezoid with the letter P
+; the green bay: a trapezoid with the letter P, in perspective
+; layout rows 100 to 117, half width 40 + 3 * (row - 100) / 4
 draw_bay:
     push ax
     push bx
     push cx
     push dx
+    push si
 
+    mov ax, 160
     mov bx, 100
+    call map_point
+    mov [bay_top], bx
+    mov [bay_cx], ax
+    mov ax, 160
+    mov bx, 118
+    call map_point
+    mov [bay_bot], bx
+
+    mov bx, [bay_top]
 bay_row:
+    cmp bx, [bay_bot]
+    jge bay_rows_done
+    cmp bx, 165
+    jge bay_rows_done
     mov ax, bx
-    sub ax, 100
+    sub ax, 80
+    mul word [park_dist]
+    mov cx, 256
+    div cx
+    sub ax, 20
+    jge bay_half_ok
+    mov ax, 0
+bay_half_ok:
     mov dx, ax
     add ax, dx
     add ax, dx
     shr ax, 2
     add ax, 40
-    mov cx, 160
+    mov cx, 256
+    mul cx
+    div word [park_dist]
+    mov cx, [bay_cx]
     add cx, ax
-    mov dx, 160
-    sub dx, ax
-    mov ax, dx
+    mov dx, ax
+    mov ax, [bay_cx]
+    sub ax, dx
     mov dx, 43
     call span
     add bx, 1
-    cmp bx, 118
-    jb bay_row
+    jmp bay_row
+bay_rows_done:
 
+    mov ax, 160
+    mov bx, 110
+    call map_point
+    sub ax, 4
+    sub bx, 4
+    cmp bx, 156
+    jg bay_no_p
+    cmp ax, 0
+    jl bay_no_p
+    cmp ax, 310
+    jg bay_no_p
     mov byte [text_color], 15
-    mov word [text_x], 156
-    mov word [text_y], 106
+    mov [text_x], ax
+    mov [text_y], bx
     mov si, s_p
     call print_text
-    mov word [text_x], 157
-    mov word [text_y], 106
+    add ax, 1
+    mov [text_x], ax
+    mov [text_y], bx
     mov si, s_p
     call print_text
-
+bay_no_p:
+    pop si
     pop dx
     pop cx
     pop bx
@@ -2279,7 +2447,7 @@ shuffle_next:
     pop ax
     ret
 
-; the whole parking scene, drawn into the back buffer
+; the whole parking screen, drawn once (static parts, then one frame)
 draw_parking:
     push ax
     push bx
@@ -2294,33 +2462,6 @@ draw_parking:
     push word 80
     push word 60
     call draw_rectangle
-    push word 35
-    push word 320
-    push word 0
-    push word 165
-    push word 80
-    call draw_rectangle
-
-    call draw_bay
-    mov si, table_cones
-    mov cx, 10
-    call draw_table
-
-    mov si, park_cars
-    mov cx, 4
-park_car_loop:
-    call draw_park_car
-    add si, 10
-    loop park_car_loop
-
-    mov si, table_sensor
-    mov cx, 8
-    call draw_table
-    mov dh, 15
-    mov dl, 14
-    mov bl, 15
-    mov si, s_sensor
-    call print_at
 
     push word 36
     push word 236
@@ -2350,6 +2491,55 @@ park_car_loop:
     call number_to_text
     call print_text
 
+    call draw_park_frame
+
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; the parts of the parking screen that change, drawn every frame
+draw_park_frame:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    push word 35
+    push word 320
+    push word 0
+    push word 165
+    push word 80
+    call draw_rectangle
+
+    call draw_bay
+    mov si, table_cones
+    mov cx, 10
+    call draw_scene_table
+
+    mov si, park_cars
+    mov cx, 4
+park_car_loop:
+    call map_record
+    push si
+    mov si, map_rec
+    call draw_park_car
+    pop si
+    add si, 10
+    loop park_car_loop
+
+    mov si, table_sensor
+    mov cx, 8
+    call draw_table
+    mov dh, 15
+    mov dl, 14
+    mov bl, 15
+    mov si, s_sensor
+    call print_at
+
     call draw_bonnet
     call draw_wheel_top
     mov si, table_time
@@ -2366,7 +2556,7 @@ park_car_loop:
     pop ax
     ret
 
-; stage 2: only the scene, P pauses and Esc (from the pause box) goes back to the menu
+; parking level: Up / Space / Down (reverse at speed 0) / Left / Right, P pauses, Esc from the pause box leaves
 run_parking:
     mov word [level], 2
     mov word [quit], 0
@@ -2376,13 +2566,125 @@ run_parking:
     mov word [score], 0
     mov word [fuel], 100
     mov word [time_left], 100
+    mov word [reversing], 0
+    mov word [bounce], 0
+    mov word [drag_count], 0
+    mov word [fuel_acc], 0
+    mov word [time_count], 0
+    mov word [park_dist], 256
+    mov word [park_x], 0
+    mov word [park_acc], 0
     call shuffle_cars
     call draw_parking
     call flip
 parking_loop:
     call check_pause
     cmp word [quit], 0
-    je parking_loop
+    jne parking_end
+    mov ah, 0
+    int 0x1A
+    mov [last_tick], dx
+    call update_parking
+    call update_fuel_time
+    call draw_park_frame
+    call flip
+park_wait_tick:
+    mov ah, 0
+    int 0x1A
+    cmp dx, [last_tick]
+    je park_wait_tick
+    jmp parking_loop
+parking_end:
+    ret
+
+; speed (max 30), reverse only at speed 0, distance to the scene, sideways slide while moving
+update_parking:
+    push ax
+    push bx
+
+    mov word [reversing], 0
+    cmp byte [key_down], 0
+    je pk_rev_done
+    cmp byte [key_up], 0
+    jne pk_rev_done
+    cmp word [speed], 0
+    jne pk_rev_done
+    mov word [reversing], 1
+pk_rev_done:
+
+    mov ax, [speed]
+    cmp byte [key_space], 0
+    je pk_no_brake
+    cmp ax, 3
+    ja pk_brake
+    mov ax, 3
+pk_brake:
+    sub ax, 3
+    jmp pk_speed_store
+pk_no_brake:
+    cmp byte [key_up], 0
+    je pk_coast
+    add ax, 2
+    cmp ax, 30
+    jbe pk_speed_store
+    mov ax, 30
+    jmp pk_speed_store
+pk_coast:
+    mov bx, [drag_count]
+    add bx, 1
+    cmp bx, 2
+    jb pk_drag_save
+    mov bx, 0
+    cmp ax, 0
+    je pk_drag_save
+    sub ax, 1
+pk_drag_save:
+    mov [drag_count], bx
+pk_speed_store:
+    mov [speed], ax
+
+    mov ax, [park_acc]
+    add ax, [speed]
+    cmp word [reversing], 0
+    je pk_move_more
+    add ax, 10
+pk_move_more:
+    cmp ax, 15
+    jbe pk_move_done
+    sub ax, 16
+    cmp word [reversing], 0
+    jne pk_move_back
+    cmp word [park_dist], 40
+    jbe pk_move_more
+    sub word [park_dist], 1
+    jmp pk_move_more
+pk_move_back:
+    cmp word [park_dist], 600
+    jae pk_move_more
+    add word [park_dist], 1
+    jmp pk_move_more
+pk_move_done:
+    mov [park_acc], ax
+
+    cmp word [speed], 0
+    jne pk_steer
+    cmp word [reversing], 0
+    je pk_steer_done
+pk_steer:
+    cmp byte [key_left], 0
+    je pk_not_left
+    cmp word [park_x], -140
+    jle pk_not_left
+    sub word [park_x], 2
+pk_not_left:
+    cmp byte [key_right], 0
+    je pk_steer_done
+    cmp word [park_x], 140
+    jge pk_steer_done
+    add word [park_x], 2
+pk_steer_done:
+    pop bx
+    pop ax
     ret
 
 start:
