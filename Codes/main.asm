@@ -71,6 +71,7 @@ fuel_acc    dw 0
 time_count  dw 0
 time_top    dw 0
 restart     dw 0
+score_half  dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -1683,10 +1684,12 @@ car_bounce_done:
     pop ax
     ret
 
-; distance (1 m per 80 speed units, score +1 per m), fuel (1 per 800 speed units), time (1 per 15 frames)
-; reversing: distance and score go down 1 per 2 frames (not below 0)
+; distance (1 m per 80 speed units), fuel (1 per 800 speed units), time (1 per 15 frames)
+; score per metre: 1.5 up to speed 120, 2 up to 240, 3 above (counted in halves)
+; reversing: distance goes down 1 per 2 frames, the score stays
 update_status:
     push ax
+    push bx
 
     cmp word [reversing], 0
     je dist_forward
@@ -1697,9 +1700,6 @@ update_status:
     cmp word [distance], 0
     je dist_forward
     sub word [distance], 1
-    cmp word [score], 0
-    je dist_forward
-    sub word [score], 1
 dist_forward:
     mov ax, [dist_acc]
     add ax, [speed]
@@ -1710,7 +1710,19 @@ dist_more:
     cmp word [distance], 1000
     jae dist_more
     add word [distance], 1
-    add word [score], 1
+    mov bx, 3
+    cmp word [speed], 120
+    jbe score_add
+    mov bx, 4
+    cmp word [speed], 240
+    jbe score_add
+    mov bx, 6
+score_add:
+    add bx, [score_half]
+    mov [score_half], bx
+    shr bx, 1
+    add [score], bx
+    and word [score_half], 1
     jmp dist_more
 dist_stop:
     mov [dist_acc], ax
@@ -1736,6 +1748,7 @@ fuel_stop:
     je time_done
     sub word [time_left], 1
 time_done:
+    pop bx
     pop ax
     ret
 
@@ -1815,7 +1828,7 @@ box_print:
     pop ax
     ret
 
-; waits for R (sets restart) or escaapee (exit)
+; waits for R (sets restart) or SPACE (exit)
 wait_choice:
 wc_release:
     cmp byte [key_space], 0
@@ -1868,6 +1881,7 @@ reset_game:
     mov word [cars+16], 2
     mov word [cars+18], 100
     mov word [cars+22], 0
+    mov word [score_half], 0
     ret
 
 ; box with the pause message
