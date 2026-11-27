@@ -44,6 +44,9 @@ key_r       db 0
 key_shift   db 0
 key_ctrl    db 0
 key_zero    db 0
+key_one     db 0
+key_two     db 0
+key_p       db 0
 f_held      db 0
 d_held      db 0
 r_held      db 0
@@ -88,6 +91,13 @@ s_timeup db "Time's Up", 0
 s_nofuel db 'Out of Fuel', 0
 s_restart db 'R to restart', 0
 s_exit  db 'SPACE to exit', 0
+s_title db 'DR. DRIVING LITE', 0
+s_opt1  db '1  Highway', 0
+s_opt2  db '2  Parking', 0
+s_menu_esc db 'Esc to exit', 0
+s_paused db 'PAUSED', 0
+s_resume db 'P to resume', 0
+s_tomenu db 'Esc to menu', 0
 sm_fuel db 0, 1, 2, 3, 9
 sm_e    db 2, 9
 sm_f    db 0, 9
@@ -1330,8 +1340,20 @@ isr_not_shift:
     mov [key_ctrl], ah
 isr_not_ctrl:
     cmp al, 0x0B
-    jne isr_end
+    jne isr_not_zero
     mov [key_zero], ah
+isr_not_zero:
+    cmp al, 0x02
+    jne isr_not_one
+    mov [key_one], ah
+isr_not_one:
+    cmp al, 0x03
+    jne isr_not_two
+    mov [key_two], ah
+isr_not_two:
+    cmp al, 0x19
+    jne isr_end
+    mov [key_p], ah
 isr_end:
     mov al, 0x20
     out 0x20, al
@@ -1375,10 +1397,6 @@ restore_keys:
 read_keys:
     push ax
     push bx
-    cmp byte [key_esc], 0
-    je rk_esc_done
-    mov word [quit], 1
-rk_esc_done:
     cmp byte [key_f], 0
     je rk_f_up
     cmp byte [f_held], 0
@@ -1451,7 +1469,7 @@ rk_down:
     jne rk_done
     cmp word [bounce], 0
     jne rk_done
-	cmp word [distance], 0
+    cmp word [distance], 0
     je rk_done
     mov word [reversing], 1
 rk_done:
@@ -1797,7 +1815,7 @@ box_print:
     pop ax
     ret
 
-; waits for R (sets restart) or SPACE (exit)
+; waits for R (sets restart) or escaapee (exit)
 wait_choice:
 wc_release:
     cmp byte [key_space], 0
@@ -1852,12 +1870,81 @@ reset_game:
     mov word [cars+22], 0
     ret
 
+; box with the pause message
+draw_pause_box:
+    push ax
+    push bx
+    push dx
+    push si
+
+    push word 15
+    push word 256
+    push word 64
+    push word 112
+    push word 64
+    call draw_rectangle
+    push word 36
+    push word 254
+    push word 66
+    push word 110
+    push word 66
+    call draw_rectangle
+
+    mov dh, 9
+    mov dl, 17
+    mov bl, 39
+    mov si, s_paused
+    call print_at
+    mov dh, 11
+    mov dl, 14
+    mov bl, 15
+    mov si, s_resume
+    call print_at
+    mov dh, 12
+    mov dl, 14
+    mov bl, 15
+    mov si, s_tomenu
+    call print_at
+
+    pop si
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+; P pauses the level, P again resumes, Esc leaves to the menu
+check_pause:
+    push ax
+    cmp byte [key_p], 0
+    je pause_exit
+    call draw_pause_box
+    call flip
+pause_release:
+    cmp byte [key_p], 0
+    jne pause_release
+pause_wait:
+    cmp byte [key_esc], 0
+    jne pause_quit
+    cmp byte [key_p], 0
+    je pause_wait
+pause_release2:
+    cmp byte [key_p], 0
+    jne pause_release2
+    call draw_static
+    jmp pause_exit
+pause_quit:
+    mov word [quit], 1
+pause_exit:
+    pop ax
+    ret
+
 ; the whole highway level: returns when it ends (Esc, level complete, time up, out of fuel)
 run_highway:
     call reset_game
     call draw_static
 
 game_loop:
+    call check_pause
     mov ah, 0
     int 0x1A
     mov [last_tick], dx
@@ -1888,13 +1975,95 @@ wait_tick:
 run_highway_end:
     ret
 
+draw_menu:
+    push ax
+    push bx
+    push dx
+    push si
+
+    push word 36
+    push word 320
+    push word 0
+    push word 200
+    push word 0
+    call draw_rectangle
+    push word 34
+    push word 320
+    push word 0
+    push word 48
+    push word 24
+    call draw_rectangle
+    push word 34
+    push word 320
+    push word 0
+    push word 200
+    push word 184
+    call draw_rectangle
+
+    mov dh, 4
+    mov dl, 12
+    mov bl, 15
+    mov si, s_title
+    call print_at
+    mov dh, 10
+    mov dl, 15
+    mov bl, 39
+    mov si, s_opt1
+    call print_at
+    mov dh, 12
+    mov dl, 15
+    mov bl, 39
+    mov si, s_opt2
+    call print_at
+    mov dh, 20
+    mov dl, 14
+    mov bl, 15
+    mov si, s_menu_esc
+    call print_at
+
+    pop si
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+; stage 2 will replace this
+run_parking:
+    ret
+
+; 1 = Highway, 2 = Parking, Esc = leave the program
+run_menu:
+    call draw_menu
+    call flip
+menu_release:
+    cmp byte [key_esc], 0
+    jne menu_release
+    cmp byte [key_one], 0
+    jne menu_release
+    cmp byte [key_two], 0
+    jne menu_release
+menu_wait:
+    cmp byte [key_esc], 0
+    jne menu_exit
+    cmp byte [key_one], 0
+    jne menu_one
+    cmp byte [key_two], 0
+    je menu_wait
+    call run_parking
+    jmp run_menu
+menu_one:
+    call run_highway
+    jmp run_menu
+menu_exit:
+    ret
+
 start:
     mov ax, 0x0013
     int 0x10
     call set_palette
     call get_font
     call install_keys
-    call run_highway
+    call run_menu
 
     call restore_keys
     mov ax, 0x0003
