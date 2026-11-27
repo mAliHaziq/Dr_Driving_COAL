@@ -72,6 +72,7 @@ time_count  dw 0
 time_top    dw 0
 restart     dw 0
 score_half  dw 0
+level       dw 1
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -99,6 +100,43 @@ s_menu_esc db 'Esc to exit', 0
 s_paused db 'PAUSED', 0
 s_resume db 'P to resume', 0
 s_tomenu db 'Esc to menu', 0
+s_banner db 'PARKING - LEVEL 2', 0
+s_sensor db 'SENSOR 0.8 m', 0
+s_p     db 'P', 0
+
+; the first 4 colours of this list (from a tick-based start) go to the parked cars
+park_colors db 15, 40, 42, 44, 45
+
+; left, top, right, bottom, color (the colour is set by shuffle_cars)
+park_cars:
+    dw 62, 88, 98, 106, 15
+    dw 118, 89, 134, 99, 15
+    dw 188, 89, 204, 99, 15
+    dw 222, 84, 274, 114, 15
+
+; two cones: tip, upper, white band, lower, base
+table_cones:
+    dw 106, 100, 109, 104, 34
+    dw 105, 104, 110, 108, 34
+    dw 105, 108, 110, 110, 15
+    dw 104, 110, 111, 114, 34
+    dw 101, 114, 114, 118, 34
+    dw 212, 100, 215, 104, 34
+    dw 211, 104, 216, 108, 34
+    dw 211, 108, 216, 110, 15
+    dw 210, 110, 217, 114, 34
+    dw 207, 114, 220, 118, 34
+
+; parking sensor segments
+table_sensor:
+    dw 121, 130, 129, 135, 38
+    dw 131, 130, 139, 135, 38
+    dw 141, 130, 149, 135, 38
+    dw 151, 130, 159, 135, 14
+    dw 161, 130, 169, 135, 14
+    dw 171, 130, 179, 135, 36
+    dw 181, 130, 189, 135, 36
+    dw 191, 130, 199, 135, 36
 sm_fuel db 0, 1, 2, 3, 9
 sm_e    db 2, 9
 sm_f    db 0, 9
@@ -178,6 +216,9 @@ palette:
     db 40, 14, 26, 51
     db 41, 8, 37, 37
     db 42, 54, 11, 11
+    db 43, 6, 28, 16
+    db 44, 32, 10, 40
+    db 45, 8, 40, 14
 
 ; push order: color, right, left, bottom, top
 draw_rectangle:
@@ -752,7 +793,7 @@ set_palette:
     push dx
     push si
     mov si, palette
-    mov cx, 11
+    mov cx, 14
 palette_loop:
     mov al, [si]
     mov dx, 0x3C8
@@ -1882,6 +1923,7 @@ reset_game:
     mov word [cars+18], 100
     mov word [cars+22], 0
     mov word [score_half], 0
+    mov word [level], 1
     ret
 
 ; box with the pause message
@@ -1944,7 +1986,13 @@ pause_wait:
 pause_release2:
     cmp byte [key_p], 0
     jne pause_release2
+    cmp word [level], 2
+    je pause_parking
     call draw_static
+    jmp pause_exit
+pause_parking:
+    call draw_parking
+    call flip
     jmp pause_exit
 pause_quit:
     mov word [quit], 1
@@ -2041,10 +2089,6 @@ draw_menu:
     pop ax
     ret
 
-; stage 2 will replace this
-run_parking:
-    ret
-
 ; 1 = Highway, 2 = Parking, Esc = leave the program
 run_menu:
     call draw_menu
@@ -2069,6 +2113,276 @@ menu_one:
     call run_highway
     jmp run_menu
 menu_exit:
+    ret
+
+; SI = record (left, top, right, bottom, color): body, window, two tail lights
+draw_park_car:
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+
+    push word [si+8]
+    push word [si+4]
+    push word [si]
+    push word [si+6]
+    push word [si+2]
+    call draw_rectangle
+
+    mov bx, [si+4]
+    sub bx, [si]
+    mov dx, [si+6]
+    sub dx, [si+2]
+    mov cx, bx
+    shr cx, 2
+
+    push word 0
+    mov ax, [si+4]
+    sub ax, cx
+    push ax
+    mov ax, [si]
+    add ax, cx
+    push ax
+    mov ax, dx
+    shr ax, 1
+    add ax, [si+2]
+    add ax, 1
+    push ax
+    mov ax, [si+2]
+    add ax, 2
+    push ax
+    call draw_rectangle
+
+    shr bx, 3
+    add bx, 2
+    mov di, 4
+    cmp word [si+8], 42
+    jne park_light_color
+    mov di, 14
+park_light_color:
+    shr dx, 2
+    add dx, 1
+    mov ax, [si+6]
+    sub ax, dx
+    mov dx, ax
+
+    push di
+    mov ax, [si]
+    add ax, 1
+    add ax, bx
+    push ax
+    mov ax, [si]
+    add ax, 1
+    push ax
+    mov ax, [si+6]
+    sub ax, 1
+    push ax
+    push dx
+    call draw_rectangle
+
+    push di
+    mov ax, [si+4]
+    sub ax, 1
+    push ax
+    sub ax, bx
+    push ax
+    mov ax, [si+6]
+    sub ax, 1
+    push ax
+    push dx
+    call draw_rectangle
+
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; the green bay: a trapezoid with the letter P
+draw_bay:
+    push ax
+    push bx
+    push cx
+    push dx
+
+    mov bx, 100
+bay_row:
+    mov ax, bx
+    sub ax, 100
+    mov dx, ax
+    add ax, dx
+    add ax, dx
+    shr ax, 2
+    add ax, 40
+    mov cx, 160
+    add cx, ax
+    mov dx, 160
+    sub dx, ax
+    mov ax, dx
+    mov dx, 43
+    call span
+    add bx, 1
+    cmp bx, 118
+    jb bay_row
+
+    mov byte [text_color], 15
+    mov word [text_x], 156
+    mov word [text_y], 106
+    mov si, s_p
+    call print_text
+    mov word [text_x], 157
+    mov word [text_y], 106
+    mov si, s_p
+    call print_text
+
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; gives the 4 parked cars their colours, starting at a point in the list taken from the timer
+shuffle_cars:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    mov ah, 0
+    int 0x1A
+    mov ax, dx
+    mov dx, 0
+    mov bx, 5
+    div bx
+    mov bx, dx
+    mov si, park_cars
+    mov cx, 4
+shuffle_loop:
+    mov al, [park_colors+bx]
+    mov ah, 0
+    mov [si+8], ax
+    add si, 10
+    add bx, 1
+    cmp bx, 5
+    jb shuffle_next
+    mov bx, 0
+shuffle_next:
+    loop shuffle_loop
+
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; the whole parking scene, drawn into the back buffer
+draw_parking:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    call draw_static
+    push word 33
+    push word 320
+    push word 0
+    push word 80
+    push word 60
+    call draw_rectangle
+    push word 35
+    push word 320
+    push word 0
+    push word 165
+    push word 80
+    call draw_rectangle
+
+    call draw_bay
+    mov si, table_cones
+    mov cx, 10
+    call draw_table
+
+    mov si, park_cars
+    mov cx, 4
+park_car_loop:
+    call draw_park_car
+    add si, 10
+    loop park_car_loop
+
+    mov si, table_sensor
+    mov cx, 8
+    call draw_table
+    mov dh, 15
+    mov dl, 14
+    mov bl, 15
+    mov si, s_sensor
+    call print_at
+
+    push word 36
+    push word 236
+    push word 92
+    push word 19
+    push word 5
+    call draw_rectangle
+    push word 36
+    push word 238
+    push word 90
+    push word 17
+    push word 7
+    call draw_rectangle
+    mov dh, 1
+    mov dl, 12
+    mov bl, 15
+    mov si, s_banner
+    call print_at
+
+    mov dh, 0
+    mov dl, 4
+    mov bl, 39
+    mov si, s_score
+    call print_at
+    mov ax, [score]
+    mov cx, 1
+    call number_to_text
+    call print_text
+
+    call draw_bonnet
+    call draw_wheel_top
+    mov si, table_time
+    mov cx, 5
+    call draw_table
+    call draw_time_fill
+    call draw_speed
+    call draw_fuel
+
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; stage 2: only the scene, P pauses and Esc (from the pause box) goes back to the menu
+run_parking:
+    mov word [level], 2
+    mov word [quit], 0
+    mov word [result], 0
+    mov word [restart], 0
+    mov word [speed], 0
+    mov word [score], 0
+    mov word [fuel], 100
+    mov word [time_left], 100
+    call shuffle_cars
+    call draw_parking
+    call flip
+parking_loop:
+    call check_pause
+    cmp word [quit], 0
+    je parking_loop
     ret
 
 start:
