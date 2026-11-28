@@ -1,4 +1,4 @@
-; the rotating steering is added.
+; made the menu cleaner and good. 
 [org 0x0100]
 
 jmp start
@@ -30,6 +30,12 @@ glyph_cols  dw 0
 font_seg    dw 0
 font_off    dw 0
 glyph_buf   db 0, 0, 0, 0, 0, 0, 0, 0
+font16_seg  dw 0
+font16_off  dw 0
+glyph16_buf db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+big_scale   dw 1
+big_color   dw 15
+big_row     dw 0
 num_buf     db 0, 0, 0, 0, 0, 0
 ro2         dw 0
 ri2         dw 0
@@ -114,10 +120,6 @@ s_timeup db "Time's Up", 0
 s_nofuel db 'Out of Fuel', 0
 s_restart db 'R to restart', 0
 s_exit  db 'SPACE to exit', 0
-s_title db 'DR. DRIVING LITE', 0
-s_opt1  db '1  Highway', 0
-s_opt2  db '2  Parking', 0
-s_menu_esc db 'Esc to exit', 0
 s_paused db 'PAUSED', 0
 s_resume db 'P to resume', 0
 s_tomenu db 'Esc to menu', 0
@@ -235,6 +237,177 @@ wheel_inner:
 hub_table:
     dw 0, 4, 6, 7, 8, 8, 9, 9, 9, 9, 10, 9, 9, 9, 9, 8, 8, 7, 6, 4, 0
 
+; main menu: 134 rectangles (left, top, right, bottom, color)
+menu_table:
+    dw 0, 0, 320, 34, 47
+    dw 0, 34, 320, 66, 48
+    dw 0, 66, 320, 118, 32
+    dw 36, 44, 66, 50, 15
+    dw 42, 40, 58, 44, 15
+    dw 46, 37, 54, 40, 15
+    dw 32, 46, 70, 50, 15
+    dw 262, 28, 292, 34, 15
+    dw 268, 24, 284, 28, 15
+    dw 272, 21, 280, 24, 15
+    dw 258, 30, 296, 34, 15
+    dw 150, 52, 180, 58, 15
+    dw 156, 48, 172, 52, 15
+    dw 160, 45, 168, 48, 15
+    dw 146, 54, 184, 58, 15
+    dw 0, 84, 26, 130, 49
+    dw 22, 72, 48, 130, 49
+    dw 44, 90, 70, 130, 49
+    dw 66, 64, 84, 130, 49
+    dw 80, 80, 110, 130, 49
+    dw 106, 70, 128, 130, 49
+    dw 124, 86, 150, 130, 49
+    dw 146, 60, 166, 130, 49
+    dw 162, 78, 192, 130, 49
+    dw 188, 68, 212, 130, 49
+    dw 208, 88, 232, 130, 49
+    dw 228, 58, 250, 130, 49
+    dw 246, 76, 276, 130, 49
+    dw 272, 66, 296, 130, 49
+    dw 292, 82, 320, 130, 49
+    dw 0, 96, 30, 130, 50
+    dw 4, 101, 7, 105, 52
+    dw 18, 101, 21, 105, 52
+    dw 11, 109, 14, 113, 52
+    dw 4, 117, 7, 121, 52
+    dw 11, 117, 14, 121, 52
+    dw 18, 117, 21, 121, 52
+    dw 34, 82, 70, 130, 51
+    dw 45, 87, 48, 91, 52
+    dw 52, 87, 55, 91, 52
+    dw 38, 95, 41, 99, 52
+    dw 45, 95, 48, 99, 52
+    dw 59, 95, 62, 99, 52
+    dw 38, 103, 41, 107, 52
+    dw 52, 103, 55, 107, 52
+    dw 59, 103, 62, 107, 52
+    dw 45, 111, 48, 115, 52
+    dw 52, 111, 55, 115, 52
+    dw 38, 119, 41, 123, 52
+    dw 52, 119, 55, 123, 52
+    dw 59, 119, 62, 123, 52
+    dw 74, 100, 96, 130, 50
+    dw 78, 105, 81, 109, 52
+    dw 85, 105, 88, 109, 52
+    dw 78, 113, 81, 117, 52
+    dw 85, 121, 88, 125, 52
+    dw 224, 92, 252, 130, 51
+    dw 235, 97, 238, 101, 52
+    dw 242, 97, 245, 101, 52
+    dw 228, 105, 231, 109, 52
+    dw 242, 105, 245, 109, 52
+    dw 235, 113, 238, 117, 52
+    dw 242, 113, 245, 117, 52
+    dw 228, 121, 231, 125, 52
+    dw 235, 121, 238, 125, 52
+    dw 256, 80, 290, 130, 50
+    dw 260, 85, 263, 89, 52
+    dw 267, 85, 270, 89, 52
+    dw 281, 85, 284, 89, 52
+    dw 260, 93, 263, 97, 52
+    dw 274, 93, 277, 97, 52
+    dw 281, 93, 284, 97, 52
+    dw 267, 101, 270, 105, 52
+    dw 274, 101, 277, 105, 52
+    dw 260, 109, 263, 113, 52
+    dw 267, 109, 270, 113, 52
+    dw 281, 109, 284, 113, 52
+    dw 260, 117, 263, 121, 52
+    dw 274, 117, 277, 121, 52
+    dw 281, 117, 284, 121, 52
+    dw 294, 98, 320, 130, 51
+    dw 305, 103, 308, 107, 52
+    dw 298, 111, 301, 115, 52
+    dw 305, 111, 308, 115, 52
+    dw 312, 111, 315, 115, 52
+    dw 305, 119, 308, 123, 52
+    dw 100, 108, 124, 130, 51
+    dw 111, 113, 114, 117, 52
+    dw 118, 113, 121, 117, 52
+    dw 104, 121, 107, 125, 52
+    dw 111, 121, 114, 125, 52
+    dw 196, 104, 220, 130, 50
+    dw 207, 109, 210, 113, 52
+    dw 214, 109, 217, 113, 52
+    dw 200, 117, 203, 121, 52
+    dw 207, 117, 210, 121, 52
+    dw 0, 130, 320, 140, 53
+    dw 0, 140, 320, 143, 59
+    dw 0, 143, 320, 200, 35
+    dw 4, 180, 22, 182, 15
+    dw 40, 180, 58, 182, 15
+    dw 76, 180, 94, 182, 15
+    dw 112, 180, 130, 182, 15
+    dw 148, 180, 166, 182, 15
+    dw 184, 180, 202, 182, 15
+    dw 220, 180, 238, 182, 15
+    dw 256, 180, 274, 182, 15
+    dw 292, 180, 310, 182, 15
+    dw 92, 170, 232, 174, 57
+    dw 100, 150, 226, 166, 34
+    dw 96, 154, 100, 166, 34
+    dw 226, 154, 230, 166, 34
+    dw 98, 152, 100, 154, 34
+    dw 226, 152, 228, 154, 34
+    dw 104, 146, 214, 150, 34
+    dw 196, 146, 222, 150, 34
+    dw 120, 134, 192, 146, 34
+    dw 126, 130, 184, 134, 34
+    dw 124, 136, 154, 146, 54
+    dw 158, 136, 186, 146, 54
+    dw 155, 134, 157, 146, 55
+    dw 186, 138, 192, 146, 54
+    dw 100, 158, 226, 160, 55
+    dw 222, 152, 228, 156, 56
+    dw 96, 152, 100, 156, 37
+    dw 160, 150, 168, 152, 55
+    dw 28, 72, 148, 98, 15
+    dw 30, 74, 146, 96, 58
+    dw 30, 74, 146, 76, 34
+    dw 172, 72, 292, 98, 15
+    dw 174, 74, 290, 96, 58
+    dw 174, 74, 290, 76, 34
+    dw 112, 184, 208, 200, 36
+    dw 114, 186, 206, 200, 58
+
+; menu circles: x, y, outer radius, inner radius, color
+menu_rings:
+    dw 130, 166, 11, 0, 57
+    dw 130, 166, 10, 5, 36
+    dw 130, 166, 5, 0, 7
+    dw 198, 166, 11, 0, 57
+    dw 198, 166, 10, 5, 36
+    dw 198, 166, 5, 0, 7
+
+m_title db 'DR. DRIVING', 0
+m_lite  db 'LITE', 0
+m_opt1  db '1  HIGHWAY', 0
+m_opt2  db '2  PARKING', 0
+m_esc   db 'ESC  EXIT', 0
+
+; menu texts (8x16 font): x, y, scale, color, text (outlines are the same text drawn shifted in a dark colour first)
+menu_texts:
+    dw 71, 6, 2, 36, m_title
+    dw 73, 6, 2, 36, m_title
+    dw 72, 5, 2, 36, m_title
+    dw 72, 7, 2, 36, m_title
+    dw 73, 7, 2, 36, m_title
+    dw 74, 8, 2, 36, m_title
+    dw 72, 6, 2, 34, m_title
+    dw 223, 40, 1, 36, m_lite
+    dw 225, 40, 1, 36, m_lite
+    dw 224, 39, 1, 36, m_lite
+    dw 224, 41, 1, 36, m_lite
+    dw 225, 41, 1, 36, m_lite
+    dw 226, 42, 1, 36, m_lite
+    dw 224, 40, 1, 15, m_lite
+    dw 48, 78, 1, 15, m_opt1
+    dw 192, 78, 1, 15, m_opt2
+    dw 124, 185, 1, 15, m_esc
 ; index, red, green, blue (0 to 63)
 palette:
     db 32, 33, 51, 58
@@ -252,6 +425,19 @@ palette:
     db 44, 32, 10, 40
     db 45, 8, 40, 14
     db 46, 32, 0, 0
+    db 47, 18, 36, 56
+    db 48, 25, 44, 59
+    db 49, 38, 46, 54
+    db 50, 20, 26, 36
+    db 51, 27, 31, 42
+    db 52, 60, 54, 28
+    db 53, 40, 40, 43
+    db 54, 10, 20, 30
+    db 55, 42, 18, 3
+    db 56, 63, 48, 22
+    db 57, 6, 6, 8
+    db 58, 14, 17, 26
+    db 59, 52, 56, 60
 
 ; push order: color, right, left, bottom, top
 draw_rectangle:
@@ -912,7 +1098,7 @@ set_palette:
     push dx
     push si
     mov si, palette
-    mov cx, 15
+    mov cx, 28
 palette_loop:
     mov al, [si]
     mov dx, 0x3C8
@@ -1137,6 +1323,98 @@ get_font:
     mov [font_off], bp
     pop es
     pop bp
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; 8x16 BIOS font (int 10h AX=1130h, BH=6 gives its address in ES:BP)
+get_font16:
+    push ax
+    push bx
+    push cx
+    push dx
+    push bp
+    push es
+    mov ax, 0x1130
+    mov bh, 6
+    int 0x10
+    mov [font16_seg], es
+    mov [font16_off], bp
+    pop es
+    pop bp
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; SI = text in the 8x16 font at text_x, text_y; every font pixel is a big_scale x big_scale square of big_color
+print_big:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push es
+big_char:
+    mov al, [si]
+    cmp al, 0
+    je big_done
+    mov ah, 0
+    shl ax, 4
+    add ax, [font16_off]
+    mov bx, ax
+    mov es, [font16_seg]
+    mov di, glyph16_buf
+    mov cx, 16
+big_copy:
+    mov al, [es:bx]
+    mov [di], al
+    add bx, 1
+    add di, 1
+    loop big_copy
+    mov di, glyph16_buf
+    mov dx, [text_y]
+    mov word [big_row], 16
+big_row_loop:
+    mov al, [di]
+    mov bx, [text_x]
+    mov cx, 8
+big_bit:
+    cmp al, 127
+    jbe big_skip
+    push ax
+    push word [big_color]
+    mov ax, bx
+    add ax, [big_scale]
+    push ax
+    push bx
+    mov ax, dx
+    add ax, [big_scale]
+    push ax
+    push dx
+    call draw_rectangle
+    pop ax
+big_skip:
+    add al, al
+    add bx, [big_scale]
+    loop big_bit
+    add dx, [big_scale]
+    add di, 1
+    sub word [big_row], 1
+    jnz big_row_loop
+    mov ax, [big_scale]
+    shl ax, 3
+    add [text_x], ax
+    add si, 1
+    jmp big_char
+big_done:
+    pop es
+    pop di
+    pop si
     pop dx
     pop cx
     pop bx
@@ -2248,55 +2526,48 @@ wait_tick:
 run_highway_end:
     ret
 
+; main menu: city street, the orange car, title and the two levels (all from the menu tables)
 draw_menu:
     push ax
-    push bx
-    push dx
+    push cx
     push si
 
-    push word 36
-    push word 320
-    push word 0
-    push word 200
-    push word 0
-    call draw_rectangle
-    push word 34
-    push word 320
-    push word 0
-    push word 48
-    push word 24
-    call draw_rectangle
-    push word 34
-    push word 320
-    push word 0
-    push word 200
-    push word 184
-    call draw_rectangle
+    mov si, menu_table
+    mov cx, 134
+    call draw_table
 
-    mov dh, 4
-    mov dl, 12
-    mov bl, 15
-    mov si, s_title
-    call print_at
-    mov dh, 10
-    mov dl, 15
-    mov bl, 39
-    mov si, s_opt1
-    call print_at
-    mov dh, 12
-    mov dl, 15
-    mov bl, 39
-    mov si, s_opt2
-    call print_at
-    mov dh, 20
-    mov dl, 14
-    mov bl, 15
-    mov si, s_menu_esc
-    call print_at
+    mov si, menu_rings
+    mov cx, 6
+menu_ring_loop:
+    push word [si+8]
+    push word [si+6]
+    push word [si+4]
+    push word [si+2]
+    push word [si]
+    call draw_ring
+    add si, 10
+    loop menu_ring_loop
+
+    mov si, menu_texts
+    mov cx, 17
+menu_text_loop:
+    mov ax, [si]
+    mov [text_x], ax
+    mov ax, [si+2]
+    mov [text_y], ax
+    mov ax, [si+4]
+    mov [big_scale], ax
+    mov ax, [si+6]
+    mov [big_color], ax
+    push si
+    mov si, [si+8]
+    call print_big
+    pop si
+    add si, 10
+    loop menu_text_loop
 
     pop si
-    pop dx
-    pop bx
+    pop cx
     pop ax
     ret
 
@@ -3172,6 +3443,7 @@ start:
     int 0x10
     call set_palette
     call get_font
+    call get_font16
     call install_keys
     call run_menu
 
