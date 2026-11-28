@@ -1,4 +1,4 @@
-; implemented the collisions and the sensor. it measures the distance with the object in front of the car.
+; implented the parking system. added the fuel bar being red. and changed a little bit of hud of highway
 [org 0x0100]
 
 jmp start
@@ -89,6 +89,8 @@ prev_dist   dw 0
 prev_x      dw 0
 obj_db      dw 0
 obj_dt      dw 0
+rev_speed   dw 0
+blink_count dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -122,6 +124,9 @@ s_meter db ' m', 0
 s_dot   db '.', 0
 s_none  db '--', 0
 s_p     db 'P', 0
+s_noob1 db "NOOB, Can't even complete", 0
+s_noob2 db 'this without a hit', 0
+s_lowfuel db 'LOW FUEL', 0
 
 ; the first 4 colours of this list (from a tick-based start) go to the parked cars
 park_colors db 15, 40, 42, 44, 45
@@ -235,6 +240,7 @@ palette:
     db 43, 6, 28, 16
     db 44, 32, 10, 40
     db 45, 8, 40, 14
+    db 46, 32, 0, 0
 
 ; push order: color, right, left, bottom, top
 draw_rectangle:
@@ -809,7 +815,7 @@ set_palette:
     push dx
     push si
     mov si, palette
-    mov cx, 14
+    mov cx, 15
 palette_loop:
     mov al, [si]
     mov dx, 0x3C8
@@ -1115,7 +1121,7 @@ draw_hud:
     call draw_rectangle
 
     mov dh, 0
-    mov dl, 4
+    mov dl, 5
     mov bl, 15
     mov si, s_dist
     call print_at
@@ -1127,7 +1133,7 @@ draw_hud:
     call print_text
 
     mov dh, 1
-    mov dl, 4
+    mov dl, 5
     mov bl, 39
     mov si, s_score
     call print_at
@@ -1160,7 +1166,7 @@ draw_speed:
     mov ax, [speed]
     cmp word [reversing], 0
     je speed_shown
-    mov ax, 15
+    mov ax, [rev_speed]
 speed_shown:
     mov cx, 3
     call number_to_text
@@ -1198,6 +1204,7 @@ draw_frame:
     call draw_hud
     call draw_speed
     call draw_fuel
+    call draw_low_fuel
     ret
 
 ; red fill of the time bar, top y = 140 - time_left * 6 / 5
@@ -1265,7 +1272,7 @@ tf_done:
     pop ax
     ret
 
-; green fuel fill, right edge x = 173 + fuel * 59 / 100, red when fuel is under 20
+; fuel fill, right edge x = 173 + fuel * 59 / 100: green, yellow <= 60, orange <= 30, red <= 15, maroon <= 5
 draw_fuel:
     push ax
     push bx
@@ -1288,9 +1295,18 @@ draw_fuel:
     add ax, 173
     mov cx, ax
     mov dx, 38
-    cmp word [fuel], 20
-    jae fuel_color_done
+    cmp word [fuel], 60
+    ja fuel_color_done
+    mov dx, 14
+    cmp word [fuel], 30
+    ja fuel_color_done
+    mov dx, 34
+    cmp word [fuel], 15
+    ja fuel_color_done
     mov dx, 37
+    cmp word [fuel], 5
+    ja fuel_color_done
+    mov dx, 46
 fuel_color_done:
     push dx
     push cx
@@ -1303,6 +1319,49 @@ fuel_color_done:
     pop cx
     pop bx
     pop ax
+    ret
+
+; blinking LOW FUEL in the middle of the sky when fuel <= 15 (on 8 frames, off 8 frames)
+draw_low_fuel:
+    push ax
+    push bx
+    push dx
+    push si
+    push word 32
+    push word 200
+    push word 120
+    push word 50
+    push word 38
+    call draw_rectangle
+    add word [blink_count], 1
+    cmp word [fuel], 15
+    ja lf_done
+    mov ax, [blink_count]
+    and ax, 8
+    jnz lf_done
+    mov dh, 5
+    mov dl, 16
+    mov bl, 37
+    mov si, s_lowfuel
+    call print_at
+lf_done:
+    pop si
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+; reverse speed climbs 1 per frame up to 15 while reversing, 0 otherwise
+update_rev_speed:
+    cmp word [reversing], 0
+    jne urs_up
+    mov word [rev_speed], 0
+    ret
+urs_up:
+    cmp word [rev_speed], 15
+    jae urs_done
+    add word [rev_speed], 1
+urs_done:
     ret
 
 ; waits for the vertical retrace, then copies the back buffer to the screen
@@ -1622,10 +1681,12 @@ dash_back_done:
 
     cmp word [reversing], 0
     je dash_rev_done
-    mov bx, [dash_off]
-    sub bx, 3
-    and bx, 31
-    mov [dash_off], bx
+    mov ax, [dash_off]
+    mov bx, [rev_speed]
+    shr bx, 2
+    sub ax, bx
+    and ax, 31
+    mov [dash_off], ax
 dash_rev_done:
 
     pop cx
@@ -1677,7 +1738,10 @@ car_move:
 car_not_bounce:
     cmp word [reversing], 0
     je car_forward
-    add word [si+2], 2
+    mov ax, [rev_speed]
+    add ax, 1
+    shr ax, 3
+    add [si+2], ax
     jmp car_push
 car_forward:
     sub [si+2], bx
@@ -1747,14 +1811,17 @@ car_bounce_done:
 
 ; distance (1 m per 80 speed units), then fuel and time through update_fuel_time
 ; score per metre: 1.5 up to speed 120, 2 up to 240, 3 above (counted in halves)
-; reversing: distance goes down 1 per 2 frames, the score stays
+; reversing: distance goes down with rev_speed, the score stays
 update_status:
     push ax
     push bx
 
     cmp word [reversing], 0
     je dist_forward
-    add word [dist_acc], 40
+    mov ax, [rev_speed]
+    add ax, ax
+    add ax, [rev_speed]
+    add [dist_acc], ax
     cmp word [dist_acc], 79
     jbe dist_forward
     sub word [dist_acc], 80
@@ -1793,14 +1860,14 @@ dist_stop:
     pop ax
     ret
 
-; fuel (1 per 800 speed units, reversing counts as speed 15), time (1 per 15 frames)
+; fuel (1 per 800 speed units, reversing counts as rev_speed), time (1 per 15 frames)
 update_fuel_time:
     push ax
     mov ax, [fuel_acc]
     add ax, [speed]
     cmp word [reversing], 0
     je fuel_more
-    add ax, 15
+    add ax, [rev_speed]
 fuel_more:
     cmp ax, 799
     jbe fuel_stop
@@ -1823,7 +1890,7 @@ time_done:
     pop ax
     ret
 
-; result: 1 = level complete, 2 = time up, 3 = out of fuel
+; result: 1 = level complete, 2 = time up, 3 = out of fuel, 4 = parked after a hit
 check_end:
     cmp word [distance], 1000
     jb end_time
@@ -1852,20 +1919,30 @@ draw_end_box:
     push si
 
     push word 15
-    push word 256
-    push word 64
+    push word 288
+    push word 32
     push word 112
     push word 64
     call draw_rectangle
     push word 36
-    push word 254
-    push word 66
+    push word 286
+    push word 34
     push word 110
     push word 66
     call draw_rectangle
 
     mov dh, 9
     mov bl, 39
+    cmp word [result], 4
+    jne box_not_noob
+    mov dl, 7
+    mov si, s_noob1
+    call print_at
+    mov dh, 10
+    mov dl, 11
+    mov si, s_noob2
+    jmp box_print
+box_not_noob:
     cmp word [result], 1
     jne box_not_win
     mov dl, 13
@@ -1938,6 +2015,7 @@ reset_game:
     mov word [pattern_pos], 0
     mov word [bounce], 0
     mov word [reversing], 0
+    mov word [rev_speed], 0
     mov word [car_acc], 0
     mov word [lane_pos], 8
     mov word [dist_acc], 0
@@ -2041,6 +2119,7 @@ game_loop:
     int 0x1A
     mov [last_tick], dx
     call read_keys
+    call update_rev_speed
     call update_game
     call update_cars
     call update_status
@@ -2541,6 +2620,7 @@ park_car_loop:
     call draw_time_fill
     call draw_speed
     call draw_fuel
+    call draw_low_fuel
     push word 32
     push word 88
     push word 0
@@ -2564,7 +2644,7 @@ park_car_loop:
     pop ax
     ret
 
-; parking level: Up / Space / Down (reverse at speed 0) / Left / Right, hits bounce back (-50), P pauses
+; parking level: Up / Space / Down (reverse at speed 0) / Left / Right, hits bounce back (-50), P pauses, ends with a message box
 run_parking:
     mov word [level], 2
     mov word [quit], 0
@@ -2575,6 +2655,7 @@ run_parking:
     mov word [fuel], 100
     mov word [time_left], 100
     mov word [reversing], 0
+    mov word [rev_speed], 0
     mov word [bounce], 0
     mov word [drag_count], 0
     mov word [fuel_acc], 0
@@ -2598,6 +2679,7 @@ parking_loop:
     call update_parking
     call check_collisions
     call update_fuel_time
+    call check_park_end
     call draw_park_frame
     call flip
 park_wait_tick:
@@ -2607,6 +2689,57 @@ park_wait_tick:
     je park_wait_tick
     jmp parking_loop
 parking_end:
+    cmp word [result], 0
+    je parking_exit
+    call draw_end_box
+    call flip
+    call wait_choice
+    cmp word [restart], 0
+    je parking_exit
+    jmp run_parking
+parking_exit:
+    ret
+
+; parking ends: time up, out of fuel, or stopped inside the bay
+; inside the bay: park_dist 80 to 130 and park_x -20 to 20, speed 0, not reversing, no bounce
+; clean park (touched = 0): level complete, score + time left; otherwise result 4
+check_park_end:
+    push ax
+    cmp word [time_left], 0
+    ja pe_fuel
+    mov word [result], 2
+    mov word [quit], 1
+    jmp pe_done
+pe_fuel:
+    cmp word [fuel], 0
+    ja pe_bay
+    mov word [result], 3
+    mov word [quit], 1
+    jmp pe_done
+pe_bay:
+    cmp word [speed], 0
+    jne pe_done
+    cmp word [reversing], 0
+    jne pe_done
+    cmp word [bounce], 0
+    jne pe_done
+    cmp word [park_dist], 80
+    jb pe_done
+    cmp word [park_dist], 130
+    ja pe_done
+    cmp word [park_x], -20
+    jl pe_done
+    cmp word [park_x], 20
+    jg pe_done
+    mov word [quit], 1
+    mov word [result], 4
+    cmp word [touched], 0
+    jne pe_done
+    mov word [result], 1
+    mov ax, [time_left]
+    add [score], ax
+pe_done:
+    pop ax
     ret
 
 ; SI = obstacle (left, top, right, bottom in the layout)
@@ -2835,6 +2968,7 @@ pk_no_bounce:
     jne pk_rev_done
     mov word [reversing], 1
 pk_rev_done:
+    call update_rev_speed
 
     mov ax, [speed]
     cmp byte [key_space], 0
@@ -2871,7 +3005,7 @@ pk_speed_store:
     add ax, [speed]
     cmp word [reversing], 0
     je pk_move_more
-    add ax, 15
+    add ax, [rev_speed]
 pk_move_more:
     cmp ax, 15
     jbe pk_move_done
