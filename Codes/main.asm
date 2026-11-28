@@ -1,4 +1,4 @@
-; now only parks when enter is pressed.
+; the rotating steering is added.
 [org 0x0100]
 
 jmp start
@@ -93,6 +93,7 @@ obj_dt      dw 0
 rev_speed   dw 0
 blink_count dw 0
 park_ready  dw 0
+spoke_dir   dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -182,8 +183,6 @@ table_ui:
     dw 97, 173, 155, 196, 0
     dw 172, 177, 233, 188, 15
     dw 173, 178, 232, 187, 0
-    dw 262, 177, 292, 182, 0
-    dw 308, 177, 320, 182, 0
 
 table_time:
     dw 10, 20, 12, 21, 0
@@ -226,6 +225,15 @@ wheel_table:
 bonnet_table:
     db 20, 34, 48, 59, 68, 76, 84, 90, 96, 102, 108, 113
     db 118, 123, 128, 132, 136, 141, 146, 151, 156, 160
+
+; inside of the wheel ring, rows 165 to 199: half width (x from 300 - h to 300 + h)
+wheel_inner:
+    dw 35, 35, 36, 36, 36, 36, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37
+    dw 37, 37, 37, 37, 37, 36, 36, 36, 36, 35, 35, 34, 34, 33, 33, 32, 32
+
+; wheel hub, rows 169 to 189: half width
+hub_table:
+    dw 0, 4, 6, 7, 8, 8, 9, 9, 9, 9, 10, 9, 9, 9, 9, 8, 8, 7, 6, 4, 0
 
 ; index, red, green, blue (0 to 63)
 palette:
@@ -678,6 +686,92 @@ wheel_loop:
     ret
 
 
+; spokes and hub: tilted while Left or Right is held (slope 3/8, about 20 degrees)
+; spoke_dir: 1 = left, -1 = right, 0 = straight; spoke centre y = 179 - (x - 300) * 3 / 8 * spoke_dir
+draw_wheel_spokes:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    mov si, wheel_inner
+    mov bx, 165
+ws_inner:
+    mov ax, 300
+    sub ax, [si]
+    mov cx, 300
+    add cx, [si]
+    add cx, 1
+    mov dx, 36
+    call span
+    add si, 2
+    add bx, 1
+    cmp bx, 200
+    jb ws_inner
+
+    mov word [spoke_dir], 0
+    mov al, [key_left]
+    cmp al, [key_right]
+    je ws_dir_done
+    cmp byte [key_left], 0
+    je ws_dir_right
+    mov word [spoke_dir], 1
+    jmp ws_dir_done
+ws_dir_right:
+    mov word [spoke_dir], -1
+ws_dir_done:
+
+    mov di, 262
+ws_spoke:
+    mov ax, di
+    sub ax, 300
+    mov cx, 3
+    imul cx
+    mov cx, 8
+    idiv cx
+    imul word [spoke_dir]
+    mov bx, 179
+    sub bx, ax
+    push word 0
+    mov ax, di
+    add ax, 1
+    push ax
+    push di
+    mov ax, bx
+    add ax, 3
+    push ax
+    sub bx, 2
+    push bx
+    call draw_rectangle
+    add di, 1
+    cmp di, 320
+    jb ws_spoke
+
+    mov si, hub_table
+    mov bx, 169
+ws_hub:
+    mov ax, 300
+    sub ax, [si]
+    mov cx, 300
+    add cx, [si]
+    add cx, 1
+    mov dx, 7
+    call span
+    add si, 2
+    add bx, 1
+    cmp bx, 190
+    jb ws_hub
+
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
 draw_bonnet:
     push ax
     push bx
@@ -1061,7 +1155,7 @@ draw_static:
     mov cx, 2
     call draw_table
     mov si, table_ui
-    mov cx, 7
+    mov cx, 5
     call draw_table
 
     push word 0
@@ -1198,6 +1292,7 @@ draw_frame:
     call draw_cars
     call draw_bonnet
     call draw_wheel_top
+    call draw_wheel_spokes
 
     mov si, table_time
     mov cx, 5
@@ -2621,6 +2716,7 @@ park_car_loop:
 
     call draw_bonnet
     call draw_wheel_top
+    call draw_wheel_spokes
     mov si, table_time
     mov cx, 5
     call draw_table
