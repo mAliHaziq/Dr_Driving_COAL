@@ -1,4 +1,4 @@
-; implented the parking system. added the fuel bar being red. and changed a little bit of hud of highway
+; now only parks when enter is pressed.
 [org 0x0100]
 
 jmp start
@@ -48,6 +48,7 @@ key_zero    db 0
 key_one     db 0
 key_two     db 0
 key_p       db 0
+key_enter   db 0
 f_held      db 0
 d_held      db 0
 r_held      db 0
@@ -91,6 +92,7 @@ obj_db      dw 0
 obj_dt      dw 0
 rev_speed   dw 0
 blink_count dw 0
+park_ready  dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -127,6 +129,7 @@ s_p     db 'P', 0
 s_noob1 db "NOOB, Can't even complete", 0
 s_noob2 db 'this without a hit', 0
 s_lowfuel db 'LOW FUEL', 0
+s_enter db 'Press ENTER to park', 0
 
 ; the first 4 colours of this list (from a tick-based start) go to the parked cars
 park_colors db 15, 40, 42, 44, 45
@@ -1473,8 +1476,12 @@ isr_not_one:
     mov [key_two], ah
 isr_not_two:
     cmp al, 0x19
-    jne isr_end
+    jne isr_not_p
     mov [key_p], ah
+isr_not_p:
+    cmp al, 0x1C
+    jne isr_end
+    mov [key_enter], ah
 isr_end:
     mov al, 0x20
     out 0x20, al
@@ -2622,6 +2629,20 @@ park_car_loop:
     call draw_fuel
     call draw_low_fuel
     push word 32
+    push word 248
+    push word 72
+    push word 34
+    push word 22
+    call draw_rectangle
+    cmp word [park_ready], 0
+    je pf_no_prompt
+    mov dh, 3
+    mov dl, 10
+    mov bl, 39
+    mov si, s_enter
+    call print_at
+pf_no_prompt:
+    push word 32
     push word 88
     push word 0
     push word 8
@@ -2656,6 +2677,7 @@ run_parking:
     mov word [time_left], 100
     mov word [reversing], 0
     mov word [rev_speed], 0
+    mov word [park_ready], 0
     mov word [bounce], 0
     mov word [drag_count], 0
     mov word [fuel_acc], 0
@@ -2700,7 +2722,7 @@ parking_end:
 parking_exit:
     ret
 
-; parking ends: time up, out of fuel, or stopped inside the bay
+; parking ends: time up, out of fuel, or stopped inside the bay and ENTER pressed
 ; inside the bay: park_dist 80 to 130 and park_x -20 to 20, speed 0, not reversing, no bounce
 ; clean park (touched = 0): level complete, score + time left; otherwise result 4
 check_park_end:
@@ -2717,6 +2739,7 @@ pe_fuel:
     mov word [quit], 1
     jmp pe_done
 pe_bay:
+    mov word [park_ready], 0
     cmp word [speed], 0
     jne pe_done
     cmp word [reversing], 0
@@ -2731,6 +2754,9 @@ pe_bay:
     jl pe_done
     cmp word [park_x], 20
     jg pe_done
+    mov word [park_ready], 1
+    cmp byte [key_enter], 0
+    je pe_done
     mov word [quit], 1
     mov word [result], 4
     cmp word [touched], 0
