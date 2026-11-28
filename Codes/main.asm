@@ -1,3 +1,4 @@
+; implemented the collisions and the sensor. it measures the distance with the object in front of the car.
 [org 0x0100]
 
 jmp start
@@ -80,6 +81,14 @@ map_rec     dw 0, 0, 0, 0, 0
 bay_top     dw 0
 bay_bot     dw 0
 bay_cx      dw 0
+touched     dw 0
+hit_now     dw 0
+sensor_gap  dw 999
+sensor_lit  dw 0
+prev_dist   dw 0
+prev_x      dw 0
+obj_db      dw 0
+obj_dt      dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -108,7 +117,10 @@ s_paused db 'PAUSED', 0
 s_resume db 'P to resume', 0
 s_tomenu db 'Esc to menu', 0
 s_banner db 'PARKING - LEVEL 2', 0
-s_sensor db 'SENSOR 0.8 m', 0
+s_sensor db 'SENSOR ', 0
+s_meter db ' m', 0
+s_dot   db '.', 0
+s_none  db '--', 0
 s_p     db 'P', 0
 
 ; the first 4 colours of this list (from a tick-based start) go to the parked cars
@@ -134,16 +146,13 @@ table_cones:
     dw 210, 110, 217, 114, 34
     dw 207, 114, 220, 118, 34
 
-; parking sensor segments
-table_sensor:
-    dw 121, 130, 129, 135, 38
-    dw 131, 130, 139, 135, 38
-    dw 141, 130, 149, 135, 38
-    dw 151, 130, 159, 135, 14
-    dw 161, 130, 169, 135, 14
-    dw 171, 130, 179, 135, 36
-    dw 181, 130, 189, 135, 36
-    dw 191, 130, 199, 135, 36
+; sensor segment colours: green, yellow, red
+sensor_colors db 38, 38, 38, 14, 14, 37, 37, 37
+
+; the two cones as obstacles: left, top, right, bottom
+cone_boxes:
+    dw 101, 100, 114, 118
+    dw 207, 100, 220, 118
 sm_fuel db 0, 1, 2, 3, 9
 sm_e    db 2, 9
 sm_f    db 0, 9
@@ -1151,7 +1160,7 @@ draw_speed:
     mov ax, [speed]
     cmp word [reversing], 0
     je speed_shown
-    mov ax, 10
+    mov ax, 15
 speed_shown:
     mov cx, 3
     call number_to_text
@@ -1784,14 +1793,14 @@ dist_stop:
     pop ax
     ret
 
-; fuel (1 per 800 speed units, reversing counts as speed 10), time (1 per 15 frames)
+; fuel (1 per 800 speed units, reversing counts as speed 15), time (1 per 15 frames)
 update_fuel_time:
     push ax
     mov ax, [fuel_acc]
     add ax, [speed]
     cmp word [reversing], 0
     je fuel_more
-    add ax, 10
+    add ax, 15
 fuel_more:
     cmp ax, 799
     jbe fuel_stop
@@ -2481,15 +2490,6 @@ draw_parking:
     mov si, s_banner
     call print_at
 
-    mov dh, 0
-    mov dl, 4
-    mov bl, 39
-    mov si, s_score
-    call print_at
-    mov ax, [score]
-    mov cx, 1
-    call number_to_text
-    call print_text
 
     call draw_park_frame
 
@@ -2531,14 +2531,7 @@ park_car_loop:
     add si, 10
     loop park_car_loop
 
-    mov si, table_sensor
-    mov cx, 8
-    call draw_table
-    mov dh, 15
-    mov dl, 14
-    mov bl, 15
-    mov si, s_sensor
-    call print_at
+    call draw_sensor
 
     call draw_bonnet
     call draw_wheel_top
@@ -2548,6 +2541,21 @@ park_car_loop:
     call draw_time_fill
     call draw_speed
     call draw_fuel
+    push word 32
+    push word 88
+    push word 0
+    push word 8
+    push word 0
+    call draw_rectangle
+    mov dh, 0
+    mov dl, 0
+    mov bl, 39
+    mov si, s_score
+    call print_at
+    mov ax, [score]
+    mov cx, 1
+    call number_to_text
+    call print_text
 
     pop si
     pop dx
@@ -2556,14 +2564,14 @@ park_car_loop:
     pop ax
     ret
 
-; parking level: Up / Space / Down (reverse at speed 0) / Left / Right, P pauses, Esc from the pause box leaves
+; parking level: Up / Space / Down (reverse at speed 0) / Left / Right, hits bounce back (-50), P pauses
 run_parking:
     mov word [level], 2
     mov word [quit], 0
     mov word [result], 0
     mov word [restart], 0
     mov word [speed], 0
-    mov word [score], 0
+    mov word [score], 100
     mov word [fuel], 100
     mov word [time_left], 100
     mov word [reversing], 0
@@ -2574,6 +2582,9 @@ run_parking:
     mov word [park_dist], 256
     mov word [park_x], 0
     mov word [park_acc], 0
+    mov word [touched], 0
+    mov word [hit_now], 0
+    mov word [sensor_gap], 999
     call shuffle_cars
     call draw_parking
     call flip
@@ -2585,6 +2596,7 @@ parking_loop:
     int 0x1A
     mov [last_tick], dx
     call update_parking
+    call check_collisions
     call update_fuel_time
     call draw_park_frame
     call flip
@@ -2597,10 +2609,222 @@ park_wait_tick:
 parking_end:
     ret
 
-; speed (max 30), reverse only at speed 0, distance to the scene, sideways slide while moving
+; SI = obstacle (left, top, right, bottom in the layout)
+; its front reaches the bumper at distance (bottom - 80) * 256 / 66, its back at (top - 80) * 256 / 66
+; hit: we are between those distances and the bonnet (screen x 100-220) overlaps it
+; sensor: keeps the smallest gap to an obstacle ahead that will be at screen x 60-260 when reached
+check_obstacle:
+    push ax
+    push bx
+    push cx
+    push dx
+    mov ax, [si+6]
+    sub ax, 80
+    mov cx, 256
+    mul cx
+    mov cx, 66
+    div cx
+    mov [obj_db], ax
+    mov ax, [si+2]
+    sub ax, 80
+    mov cx, 256
+    mul cx
+    mov cx, 66
+    div cx
+    mov [obj_dt], ax
+
+    mov ax, [park_dist]
+    cmp ax, [obj_db]
+    ja co_sensor
+    cmp ax, [obj_dt]
+    jbe co_sensor
+    mov ax, [si]
+    mov bx, [si+6]
+    call map_point
+    cmp ax, 220
+    jge co_sensor
+    mov ax, [si+4]
+    mov bx, [si+6]
+    call map_point
+    cmp ax, 100
+    jle co_sensor
+    mov word [hit_now], 1
+co_sensor:
+    mov ax, [park_dist]
+    cmp ax, [obj_db]
+    jbe co_done
+    sub ax, [obj_db]
+    cmp ax, [sensor_gap]
+    jae co_done
+    mov cx, ax
+    push word [park_dist]
+    mov ax, [obj_db]
+    mov [park_dist], ax
+    mov ax, [si]
+    mov bx, [si+6]
+    call map_point
+    mov dx, ax
+    mov ax, [si+4]
+    mov bx, [si+6]
+    call map_point
+    pop word [park_dist]
+    cmp dx, 260
+    jge co_done
+    cmp ax, 60
+    jle co_done
+    mov [sensor_gap], cx
+co_done:
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; hits and sensor gap for the 4 parked cars and both cones
+; a hit: stop, undo this frame's move, bounce back, score - 50, remember it was touched
+check_collisions:
+    push ax
+    push cx
+    push si
+    mov word [hit_now], 0
+    mov word [sensor_gap], 999
+    mov si, park_cars
+    mov cx, 4
+cc_cars:
+    call check_obstacle
+    add si, 10
+    loop cc_cars
+    mov si, cone_boxes
+    mov cx, 2
+cc_cones:
+    call check_obstacle
+    add si, 8
+    loop cc_cones
+
+    cmp word [hit_now], 0
+    je cc_done
+    cmp word [bounce], 0
+    jne cc_done
+    mov word [speed], 0
+    mov word [reversing], 0
+    mov word [bounce], 6
+    mov word [touched], 1
+    mov ax, [prev_dist]
+    mov [park_dist], ax
+    mov ax, [prev_x]
+    mov [park_x], ax
+    mov ax, [score]
+    cmp ax, 50
+    jae cc_penalty
+    mov ax, 50
+cc_penalty:
+    sub ax, 50
+    mov [score], ax
+cc_done:
+    pop si
+    pop cx
+    pop ax
+    ret
+
+; sensor bar: 8 segments at x 121 + 10 * i, y 130-135, lit = 8 - gap / 16 (none when nothing is ahead)
+; text: SENSOR m.t m (gap * 10 / 32 tenths of a metre) or SENSOR -- m
+draw_sensor:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+
+    mov ax, [sensor_gap]
+    shr ax, 4
+    cmp ax, 8
+    jb sensor_some
+    mov ax, 8
+sensor_some:
+    mov bx, 8
+    sub bx, ax
+    mov [sensor_lit], bx
+    mov si, 0
+    mov ax, 121
+sensor_seg:
+    mov dx, 36
+    cmp si, [sensor_lit]
+    jae sensor_seg_draw
+    mov dl, [sensor_colors+si]
+    mov dh, 0
+sensor_seg_draw:
+    push dx
+    mov cx, ax
+    add cx, 8
+    push cx
+    push ax
+    push word 135
+    push word 130
+    call draw_rectangle
+    add ax, 10
+    add si, 1
+    cmp si, 8
+    jb sensor_seg
+
+    mov dh, 15
+    mov dl, 14
+    mov bl, 15
+    mov si, s_sensor
+    call print_at
+    cmp word [sensor_gap], 999
+    jne sensor_number
+    mov si, s_none
+    call print_text
+    jmp sensor_unit
+sensor_number:
+    mov ax, [sensor_gap]
+    mov cx, 10
+    mul cx
+    mov cx, 32
+    div cx
+    mov dx, 0
+    mov cx, 10
+    div cx
+    push dx
+    mov cx, 1
+    call number_to_text
+    call print_text
+    mov si, s_dot
+    call print_text
+    pop ax
+    mov cx, 1
+    call number_to_text
+    call print_text
+sensor_unit:
+    mov si, s_meter
+    call print_text
+
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; speed (max 45), reverse only at speed 0, distance to the scene, sideways slide while moving
 update_parking:
     push ax
     push bx
+    mov ax, [park_dist]
+    mov [prev_dist], ax
+    mov ax, [park_x]
+    mov [prev_x], ax
+    cmp word [bounce], 0
+    je pk_no_bounce
+    mov word [speed], 0
+    mov word [reversing], 0
+    sub word [bounce], 1
+    cmp word [park_dist], 597
+    jae pk_bounce_end
+    add word [park_dist], 3
+pk_bounce_end:
+    jmp pk_steer_done
+pk_no_bounce:
 
     mov word [reversing], 0
     cmp byte [key_down], 0
@@ -2625,9 +2849,9 @@ pk_no_brake:
     cmp byte [key_up], 0
     je pk_coast
     add ax, 2
-    cmp ax, 30
+    cmp ax, 45
     jbe pk_speed_store
-    mov ax, 30
+    mov ax, 45
     jmp pk_speed_store
 pk_coast:
     mov bx, [drag_count]
@@ -2647,7 +2871,7 @@ pk_speed_store:
     add ax, [speed]
     cmp word [reversing], 0
     je pk_move_more
-    add ax, 10
+    add ax, 15
 pk_move_more:
     cmp ax, 15
     jbe pk_move_done
