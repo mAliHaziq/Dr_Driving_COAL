@@ -1,4 +1,4 @@
-; added some trees and buildings to the highway level to make it "not boring"
+; added the scenery to parking as well. then made the parking logic a bit stricter.
 [org 0x0100]
 
 jmp start
@@ -50,7 +50,7 @@ key_d       db 0
 key_r       db 0
 key_shift   db 0
 key_ctrl    db 0
-key_zero    db 0
+key_a       db 0
 key_one     db 0
 key_two     db 0
 key_p       db 0
@@ -105,6 +105,11 @@ tree_x      dw 0
 tree_s      dw 0
 tree_t      dw 0
 tree_bot    dw 0
+bay_good    dw 0
+bay_col     dw 14
+bay_bw      dw 2
+bay_ly      dw 0
+bay_half    dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -533,6 +538,114 @@ table_skyline:
     dw 300, 80, 302, 82, 52
     dw 308, 80, 310, 82, 52
     dw 312, 80, 314, 82, 52
+; parking background: skyline, hedge and trees (drawn once): 105 rectangles
+table_park_back:
+    dw 0, 50, 17, 60, 49
+    dw 15, 49, 32, 60, 49
+    dw 30, 51, 48, 60, 49
+    dw 46, 44, 59, 60, 49
+    dw 57, 49, 75, 60, 49
+    dw 73, 51, 93, 60, 49
+    dw 91, 43, 103, 60, 49
+    dw 101, 51, 118, 60, 49
+    dw 116, 51, 128, 60, 49
+    dw 126, 54, 144, 60, 49
+    dw 142, 51, 162, 60, 49
+    dw 160, 51, 179, 60, 49
+    dw 177, 52, 194, 60, 49
+    dw 192, 52, 211, 60, 49
+    dw 209, 51, 221, 60, 49
+    dw 219, 50, 229, 60, 49
+    dw 227, 42, 238, 60, 49
+    dw 236, 45, 246, 60, 49
+    dw 244, 51, 257, 60, 49
+    dw 255, 54, 265, 60, 49
+    dw 263, 47, 280, 60, 49
+    dw 278, 51, 295, 60, 49
+    dw 293, 50, 306, 60, 49
+    dw 304, 52, 317, 60, 49
+    dw 315, 49, 320, 60, 49
+    dw 0, 48, 9, 60, 51
+    dw 6, 50, 8, 52, 52
+    dw 12, 52, 28, 60, 50
+    dw 18, 54, 20, 56, 52
+    dw 31, 48, 49, 60, 51
+    dw 33, 50, 35, 52, 52
+    dw 45, 50, 47, 52, 52
+    dw 33, 54, 35, 56, 52
+    dw 41, 54, 43, 56, 52
+    dw 55, 48, 73, 60, 50
+    dw 61, 50, 63, 52, 52
+    dw 65, 50, 67, 52, 52
+    dw 69, 50, 71, 52, 52
+    dw 65, 54, 67, 56, 52
+    dw 69, 54, 71, 56, 52
+    dw 76, 47, 88, 60, 51
+    dw 82, 49, 84, 51, 52
+    dw 82, 53, 84, 55, 52
+    dw 78, 57, 80, 59, 52
+    dw 92, 53, 110, 60, 50
+    dw 94, 55, 96, 57, 52
+    dw 102, 55, 104, 57, 52
+    dw 119, 52, 140, 60, 50
+    dw 121, 54, 123, 56, 52
+    dw 125, 54, 127, 56, 52
+    dw 137, 54, 139, 56, 52
+    dw 144, 54, 159, 60, 51
+    dw 146, 56, 148, 58, 52
+    dw 165, 52, 178, 60, 50
+    dw 167, 54, 169, 56, 52
+    dw 175, 54, 177, 56, 52
+    dw 183, 56, 200, 60, 51
+    dw 204, 54, 225, 60, 50
+    dw 210, 56, 212, 58, 52
+    dw 214, 56, 216, 58, 52
+    dw 229, 49, 244, 60, 50
+    dw 235, 51, 237, 53, 52
+    dw 239, 51, 241, 53, 52
+    dw 231, 55, 233, 57, 52
+    dw 235, 55, 237, 57, 52
+    dw 239, 55, 241, 57, 52
+    dw 251, 50, 267, 60, 51
+    dw 253, 52, 255, 54, 52
+    dw 253, 56, 255, 58, 52
+    dw 257, 56, 259, 58, 52
+    dw 270, 50, 284, 60, 51
+    dw 272, 56, 274, 58, 52
+    dw 280, 56, 282, 58, 52
+    dw 287, 51, 300, 60, 51
+    dw 289, 53, 291, 55, 52
+    dw 293, 53, 295, 55, 52
+    dw 297, 53, 299, 55, 52
+    dw 289, 57, 291, 59, 52
+    dw 297, 57, 299, 59, 52
+    dw 305, 54, 319, 60, 51
+    dw 0, 74, 320, 80, 60
+    dw 19, 66, 22, 76, 62
+    dw 15, 60, 26, 68, 61
+    dw 17, 57, 24, 60, 61
+    dw 14, 63, 27, 66, 60
+    dw 71, 66, 74, 76, 62
+    dw 67, 60, 78, 68, 61
+    dw 69, 57, 76, 60, 61
+    dw 66, 63, 79, 66, 60
+    dw 123, 66, 126, 76, 62
+    dw 119, 60, 130, 68, 61
+    dw 121, 57, 128, 60, 61
+    dw 118, 63, 131, 66, 60
+    dw 175, 66, 178, 76, 62
+    dw 171, 60, 182, 68, 61
+    dw 173, 57, 180, 60, 61
+    dw 170, 63, 183, 66, 60
+    dw 227, 66, 230, 76, 62
+    dw 223, 60, 234, 68, 61
+    dw 225, 57, 232, 60, 61
+    dw 222, 63, 235, 66, 60
+    dw 279, 66, 282, 76, 62
+    dw 275, 60, 286, 68, 61
+    dw 277, 57, 284, 60, 61
+    dw 274, 63, 287, 66, 60
+
 ; index, red, green, blue (0 to 63)
 palette:
     db 32, 33, 51, 58
@@ -1968,10 +2081,10 @@ isr_not_shift:
     jne isr_not_ctrl
     mov [key_ctrl], ah
 isr_not_ctrl:
-    cmp al, 0x0B
-    jne isr_not_zero
-    mov [key_zero], ah
-isr_not_zero:
+    cmp al, 0x1E
+    jne isr_not_a
+    mov [key_a], ah
+isr_not_a:
     cmp al, 0x02
     jne isr_not_one
     mov [key_one], ah
@@ -2050,10 +2163,10 @@ rk_d:
 rk_d_up:
     mov byte [d_held], 0
 rk_cheats_done:
-    cmp byte [key_zero], 0
-    je rk_zero_done
+    cmp byte [key_a], 0
+    je rk_a_done
     mov word [distance], 0
-rk_zero_done:
+rk_a_done:
     cmp byte [key_r], 0
     je rk_r_up
     cmp byte [r_held], 0
@@ -3095,8 +3208,8 @@ park_light_color:
     pop ax
     ret
 
-; the green bay: a trapezoid with the letter P, in perspective
-; layout rows 100 to 117, half width 40 + 3 * (row - 100) / 4
+; the bay: road grey with borders (yellow, green when the car is in the right position) and the letter P
+; layout rows 100 to 117, half width 40 + 3 * (row - 100) / 4; border width 512 / park_dist + 1
 draw_bay:
     push ax
     push bx
@@ -3114,6 +3227,17 @@ draw_bay:
     call map_point
     mov [bay_bot], bx
 
+    mov ax, 512
+    mov dx, 0
+    div word [park_dist]
+    add ax, 1
+    mov [bay_bw], ax
+    mov word [bay_col], 14
+    cmp word [bay_good], 0
+    je bay_col_done
+    mov word [bay_col], 38
+bay_col_done:
+
     mov bx, [bay_top]
 bay_row:
     cmp bx, [bay_bot]
@@ -3129,6 +3253,7 @@ bay_row:
     jge bay_half_ok
     mov ax, 0
 bay_half_ok:
+    mov [bay_ly], ax
     mov dx, ax
     add ax, dx
     add ax, dx
@@ -3137,12 +3262,32 @@ bay_half_ok:
     mov cx, 256
     mul cx
     div word [park_dist]
-    mov cx, [bay_cx]
-    add cx, ax
-    mov dx, ax
+    mov [bay_half], ax
+
+    mov dx, 35
+    cmp word [bay_ly], 2
+    jb bay_edge_row
+    cmp word [bay_ly], 16
+    jb bay_fill
+bay_edge_row:
+    mov dx, [bay_col]
+bay_fill:
     mov ax, [bay_cx]
-    sub ax, dx
-    mov dx, 43
+    sub ax, [bay_half]
+    mov cx, [bay_cx]
+    add cx, [bay_half]
+    call span
+    mov ax, [bay_cx]
+    sub ax, [bay_half]
+    mov cx, ax
+    add cx, [bay_bw]
+    mov dx, [bay_col]
+    call span
+    mov cx, [bay_cx]
+    add cx, [bay_half]
+    mov ax, cx
+    sub ax, [bay_bw]
+    mov dx, [bay_col]
     call span
     add bx, 1
     jmp bay_row
@@ -3228,6 +3373,9 @@ draw_parking:
     push word 80
     push word 60
     call draw_rectangle
+    mov si, table_park_back
+    mov cx, 105
+    call draw_table
 
     push word 36
     push word 236
@@ -3350,6 +3498,7 @@ run_parking:
     mov word [reversing], 0
     mov word [rev_speed], 0
     mov word [park_ready], 0
+    mov word [bay_good], 0
     mov word [bounce], 0
     mov word [drag_count], 0
     mov word [fuel_acc], 0
@@ -3395,7 +3544,8 @@ parking_exit:
     ret
 
 ; parking ends: time up, out of fuel, or stopped inside the bay and ENTER pressed
-; inside the bay: park_dist 80 to 130 and park_x -20 to 20, speed 0, not reversing, no bounce
+; right position: park_dist 78 to 100 (bumper near the back line of the bay) and park_x -16 to 16 (bay_good = 1, the bay borders turn green)
+; ready to park: right position and speed 0, not reversing, no bounce (shows Press ENTER to park)
 ; clean park (touched = 0): level complete, score + time left; otherwise result 4
 check_park_end:
     push ax
@@ -3412,20 +3562,22 @@ pe_fuel:
     jmp pe_done
 pe_bay:
     mov word [park_ready], 0
+    mov word [bay_good], 0
+    cmp word [park_dist], 78
+    jb pe_done
+    cmp word [park_dist], 100
+    ja pe_done
+    cmp word [park_x], -16
+    jl pe_done
+    cmp word [park_x], 16
+    jg pe_done
+    mov word [bay_good], 1
     cmp word [speed], 0
     jne pe_done
     cmp word [reversing], 0
     jne pe_done
     cmp word [bounce], 0
     jne pe_done
-    cmp word [park_dist], 80
-    jb pe_done
-    cmp word [park_dist], 130
-    ja pe_done
-    cmp word [park_x], -20
-    jl pe_done
-    cmp word [park_x], 20
-    jg pe_done
     mov word [park_ready], 1
     cmp byte [key_enter], 0
     je pe_done
