@@ -1,4 +1,4 @@
-; made the menu cleaner and good. 
+; added some trees and buildings to the highway level to make it "not boring"
 [org 0x0100]
 
 jmp start
@@ -100,6 +100,11 @@ rev_speed   dw 0
 blink_count dw 0
 park_ready  dw 0
 spoke_dir   dw 0
+road_step   dw 0
+tree_x      dw 0
+tree_s      dw 0
+tree_t      dw 0
+tree_bot    dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -107,6 +112,17 @@ cars:
     dw 2, 250, 40, 0
     dw 0, 400, 41, 0
     dw 2, 100, 42, 0
+
+; roadside trees: lane value (-10 left side, 26 right side), distance z (44 to 523, wraps by 480)
+trees:
+    dw -10, 80
+    dw 26, 140
+    dw -10, 200
+    dw 26, 260
+    dw -10, 320
+    dw 26, 380
+    dw -10, 440
+    dw 26, 500
 
 lane_pattern db 1, 0, 2, 1, 2, 0, 1, 2, 0, 2, 1, 0
 
@@ -408,6 +424,115 @@ menu_texts:
     dw 48, 78, 1, 15, m_opt1
     dw 192, 78, 1, 15, m_opt2
     dw 124, 185, 1, 15, m_esc
+; horizon skyline (drawn once): 107 rectangles
+table_skyline:
+    dw 0, 66, 15, 87, 49
+    dw 13, 74, 29, 87, 49
+    dw 27, 65, 37, 87, 49
+    dw 35, 65, 53, 87, 49
+    dw 51, 73, 66, 87, 49
+    dw 64, 72, 74, 87, 49
+    dw 72, 64, 85, 87, 49
+    dw 83, 70, 94, 87, 49
+    dw 92, 65, 108, 87, 49
+    dw 106, 65, 119, 87, 49
+    dw 117, 70, 135, 87, 49
+    dw 133, 73, 143, 87, 49
+    dw 141, 67, 152, 87, 49
+    dw 150, 74, 170, 87, 49
+    dw 168, 64, 187, 87, 49
+    dw 185, 73, 204, 87, 49
+    dw 202, 64, 218, 87, 49
+    dw 216, 64, 229, 87, 49
+    dw 227, 66, 245, 87, 49
+    dw 243, 70, 257, 87, 49
+    dw 255, 72, 267, 87, 49
+    dw 265, 73, 276, 87, 49
+    dw 274, 72, 288, 87, 49
+    dw 286, 66, 306, 87, 49
+    dw 304, 73, 315, 87, 49
+    dw 313, 74, 320, 87, 49
+    dw 0, 75, 11, 87, 50
+    dw 2, 78, 4, 80, 52
+    dw 6, 78, 8, 80, 52
+    dw 2, 82, 4, 84, 52
+    dw 6, 82, 8, 84, 52
+    dw 18, 76, 38, 87, 51
+    dw 20, 79, 22, 81, 52
+    dw 28, 79, 30, 81, 52
+    dw 32, 79, 34, 81, 52
+    dw 20, 83, 22, 85, 52
+    dw 28, 83, 30, 85, 52
+    dw 32, 83, 34, 85, 52
+    dw 43, 77, 60, 87, 51
+    dw 49, 80, 51, 82, 52
+    dw 53, 80, 55, 82, 52
+    dw 57, 80, 59, 82, 52
+    dw 64, 77, 78, 87, 51
+    dw 66, 80, 68, 82, 52
+    dw 84, 75, 108, 87, 51
+    dw 98, 78, 100, 80, 52
+    dw 90, 82, 92, 84, 52
+    dw 98, 82, 100, 84, 52
+    dw 115, 80, 136, 87, 51
+    dw 117, 83, 119, 85, 52
+    dw 121, 83, 123, 85, 52
+    dw 129, 83, 131, 85, 52
+    dw 133, 83, 135, 85, 52
+    dw 139, 71, 160, 87, 51
+    dw 141, 74, 143, 76, 52
+    dw 149, 74, 151, 76, 52
+    dw 153, 74, 155, 76, 52
+    dw 157, 74, 159, 76, 52
+    dw 145, 78, 147, 80, 52
+    dw 149, 78, 151, 80, 52
+    dw 153, 78, 155, 80, 52
+    dw 149, 82, 151, 84, 52
+    dw 153, 82, 155, 84, 52
+    dw 157, 82, 159, 84, 52
+    dw 165, 72, 180, 87, 50
+    dw 167, 75, 169, 77, 52
+    dw 171, 75, 173, 77, 52
+    dw 175, 75, 177, 77, 52
+    dw 167, 79, 169, 81, 52
+    dw 175, 79, 177, 81, 52
+    dw 167, 83, 169, 85, 52
+    dw 171, 83, 173, 85, 52
+    dw 175, 83, 177, 85, 52
+    dw 186, 72, 203, 87, 50
+    dw 188, 75, 190, 77, 52
+    dw 192, 79, 194, 81, 52
+    dw 196, 79, 198, 81, 52
+    dw 200, 79, 202, 81, 52
+    dw 188, 83, 190, 85, 52
+    dw 192, 83, 194, 85, 52
+    dw 200, 83, 202, 85, 52
+    dw 205, 79, 222, 87, 50
+    dw 207, 82, 209, 84, 52
+    dw 215, 82, 217, 84, 52
+    dw 228, 71, 240, 87, 50
+    dw 234, 74, 236, 76, 52
+    dw 230, 78, 232, 80, 52
+    dw 234, 78, 236, 80, 52
+    dw 230, 82, 232, 84, 52
+    dw 234, 82, 236, 84, 52
+    dw 248, 77, 267, 87, 51
+    dw 250, 80, 252, 82, 52
+    dw 254, 80, 256, 82, 52
+    dw 258, 80, 260, 82, 52
+    dw 262, 80, 264, 82, 52
+    dw 271, 72, 290, 87, 50
+    dw 273, 75, 275, 77, 52
+    dw 281, 75, 283, 77, 52
+    dw 281, 79, 283, 81, 52
+    dw 273, 83, 275, 85, 52
+    dw 281, 83, 283, 85, 52
+    dw 294, 73, 318, 87, 51
+    dw 312, 76, 314, 78, 52
+    dw 296, 80, 298, 82, 52
+    dw 300, 80, 302, 82, 52
+    dw 308, 80, 310, 82, 52
+    dw 312, 80, 314, 82, 52
 ; index, red, green, blue (0 to 63)
 palette:
     db 32, 33, 51, 58
@@ -438,6 +563,9 @@ palette:
     db 57, 6, 6, 8
     db 58, 14, 17, 26
     db 59, 52, 56, 60
+    db 60, 8, 26, 10
+    db 61, 14, 36, 14
+    db 62, 28, 17, 8
 
 ; push order: color, right, left, bottom, top
 draw_rectangle:
@@ -1098,7 +1226,7 @@ set_palette:
     push dx
     push si
     mov si, palette
-    mov cx, 28
+    mov cx, 31
 palette_loop:
     mov al, [si]
     mov dx, 0x3C8
@@ -1432,6 +1560,9 @@ draw_static:
     mov si, table_bg
     mov cx, 2
     call draw_table
+    mov si, table_skyline
+    mov cx, 107
+    call draw_table
     mov si, table_ui
     mov cx, 5
     call draw_table
@@ -1567,6 +1698,7 @@ draw_frame:
     call draw_rectangle
 
     call draw_road
+    call draw_trees
     call draw_cars
     call draw_bonnet
     call draw_wheel_top
@@ -2074,6 +2206,168 @@ dash_rev_done:
     pop ax
     ret
 
+; trees move with the road: forward by road_step, back while bouncing or reversing, wrap by 480
+update_trees:
+    push ax
+    push bx
+    push cx
+    push si
+    mov si, trees
+    mov cx, 8
+tr_loop:
+    mov ax, [si+2]
+    sub ax, [road_step]
+    cmp word [bounce], 0
+    je tr_no_bounce
+    add ax, 6
+tr_no_bounce:
+    cmp word [reversing], 0
+    je tr_no_rev
+    mov bx, [rev_speed]
+    shr bx, 2
+    add ax, bx
+tr_no_rev:
+    cmp ax, 44
+    jge tr_not_near
+    add ax, 480
+    jmp tr_store
+tr_not_near:
+    cmp ax, 524
+    jl tr_store
+    sub ax, 480
+tr_store:
+    mov [si+2], ax
+    add si, 4
+    loop tr_loop
+    pop si
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; SI = tree: a brown trunk and three green tiers, size from third (tree_s)
+draw_tree:
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+
+    mov cx, [si+2]
+    mov ax, 5200
+    mov dx, 0
+    div cx
+    sub ax, 5
+    cmp ax, 4
+    jge dt_visible
+    jmp dt_end
+dt_visible:
+    mov bx, ax
+    add ax, 87
+    mov [tree_bot], ax
+    mov ax, bx
+    shr ax, 1
+    add ax, bx
+    mov dx, bx
+    shr dx, 3
+    add ax, dx
+    add ax, 8
+    mov dx, 0
+    mov cx, 3
+    div cx
+    mov [tree_s], ax
+    mov dx, 0
+    mov cx, 3
+    div cx
+    add ax, 1
+    mov [tree_t], ax
+
+    mov ax, [si]
+    sub ax, [lane_pos]
+    imul word [tree_s]
+    mov cx, 4
+    idiv cx
+    add ax, 160
+    mov [tree_x], ax
+
+    mov dx, [tree_s]
+    shr dx, 3
+    add dx, 1
+    mov ax, [tree_x]
+    sub ax, dx
+    mov cx, [tree_x]
+    add cx, dx
+    mov di, [tree_bot]
+    mov bx, [tree_s]
+    shr bx, 2
+    add bx, 1
+    mov [tree_bot], bx
+    mov bx, di
+    sub bx, [tree_bot]
+    mov [tree_bot], bx
+    mov dx, 62
+    call fill_rows
+
+    mov dx, [tree_s]
+    shr dx, 1
+    add dx, 1
+    mov ax, [tree_x]
+    sub ax, dx
+    mov cx, [tree_x]
+    add cx, dx
+    mov di, [tree_bot]
+    mov bx, di
+    sub bx, [tree_t]
+    mov dx, 60
+    call fill_rows
+
+    mov di, bx
+    sub bx, [tree_t]
+    mov dx, [tree_s]
+    shr dx, 1
+    mov ax, dx
+    shr ax, 1
+    sub dx, ax
+    add dx, 1
+    mov ax, [tree_x]
+    sub ax, dx
+    mov cx, [tree_x]
+    add cx, dx
+    mov dx, 61
+    call fill_rows
+
+    mov di, bx
+    sub bx, [tree_t]
+    mov dx, [tree_s]
+    shr dx, 3
+    add dx, 1
+    mov ax, [tree_x]
+    sub ax, dx
+    mov cx, [tree_x]
+    add cx, dx
+    mov dx, 60
+    call fill_rows
+dt_end:
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+draw_trees:
+    push cx
+    push si
+    mov si, trees
+    mov cx, 8
+draw_trees_loop:
+    call draw_tree
+    add si, 4
+    loop draw_trees_loop
+    pop si
+    pop cx
+    ret
+
 ; cars come closer (z gets smaller), a car near the bonnet in our lane is a crash
 ; when reversing they move away instead (z gets bigger) and no crash can happen
 update_cars:
@@ -2093,6 +2387,7 @@ road_acc_more:
     jmp road_acc_more
 road_acc_stop:
     mov [dash_acc], ax
+    mov [road_step], bx
     add bx, [dash_off]
     and bx, 31
     mov [dash_off], bx
@@ -2412,6 +2707,15 @@ reset_game:
     mov word [cars+22], 0
     mov word [score_half], 0
     mov word [level], 1
+    mov word [trees+2], 80
+    mov word [trees+6], 140
+    mov word [trees+10], 200
+    mov word [trees+14], 260
+    mov word [trees+18], 320
+    mov word [trees+22], 380
+    mov word [trees+26], 440
+    mov word [trees+30], 500
+    mov word [road_step], 0
     ret
 
 ; box with the pause message
@@ -2502,6 +2806,7 @@ game_loop:
     call update_rev_speed
     call update_game
     call update_cars
+    call update_trees
     call update_status
     call check_end
     call draw_frame
