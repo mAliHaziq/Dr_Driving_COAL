@@ -1,9 +1,9 @@
-; added the scenery to parking as well. then made the parking logic a bit stricter.
+; added the checked finish line as the project is also finished, so wanted to finish with that.
 [org 0x0100]
 
 jmp start
 
-buf_seg     dw 0x4000
+buf_seg     dw 0x4000 ; memory i'll be using to store all the 64kB as a segment to draw the next frame so the screen doesn't feel flickering.
 lane        dw 1
 speed       dw 0
 distance    dw 0
@@ -110,6 +110,13 @@ bay_col     dw 14
 bay_bw      dw 2
 bay_ly      dw 0
 bay_half    dw 0
+fin_bot     dw 0
+fin_half    dw 0
+fin_third   dw 0
+fin_h       dw 0
+fin_sq      dw 0
+fin_row     dw 0
+fin_i       dw 0
 
 ; lane, distance z (screen dy = 5200 / z - 5), color, push (how far a hit car was knocked ahead)
 ; z stays between 44 and 493 and wraps both ways, cars are 150 apart
@@ -731,7 +738,7 @@ rect_exit:
     ret 10
 
 ; AX = left, CX = right, BX = y, DX = color (clipped to the screen)
-span:
+span: ; a rectangle of height 1
     push ax
     push cx
     cmp ax, 0
@@ -757,8 +764,8 @@ span_skip:
     pop ax
     ret
 
-; SI = table, CX = number of rectangles
-draw_table:
+; SI = table  (of data entries), CX = number of rectangles 
+draw_table: ; works by calling draw_rectangle for each of the table values listed in the data section.
     push si
     push cx
 table_loop:
@@ -894,6 +901,140 @@ road_next:
     cmp bx, 164
     jbe road_row
 
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; checkered finish line across the road, in view during the last 70 m
+; road distance z = (metres left * 80 - dist_acc) / 12 + 62, so it reaches the bonnet at 1000 m
+; two rows of 8 black and white squares; each screen row follows the road width there
+draw_finish:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+
+    mov ax, 1000
+    sub ax, [distance]
+    cmp ax, 0
+    jne fin_some_left
+    jmp fin_end
+fin_some_left:
+    cmp ax, 70
+    jbe fin_near
+    jmp fin_end
+fin_near:
+    mov cx, 80
+    mul cx
+    sub ax, [dist_acc]
+    mov dx, 0
+    mov cx, 12
+    div cx
+    add ax, 62
+    mov cx, ax
+    mov ax, 5200
+    mov dx, 0
+    div cx
+    sub ax, 5
+    cmp ax, 2
+    jge fin_visible
+    jmp fin_end
+fin_visible:
+    mov bx, ax
+    add ax, 87
+    mov [fin_bot], ax
+    mov ax, bx
+    shr ax, 1
+    add ax, bx
+    mov dx, bx
+    shr dx, 3
+    add ax, dx
+    add ax, 8
+    mov [fin_half], ax
+    mov dx, 0
+    mov cx, 3
+    div cx
+    mov [fin_third], ax
+    mov dx, 0
+    mov cx, 4
+    div cx
+    add ax, 1
+    mov [fin_h], ax
+
+    mov word [fin_row], 0
+fin_row_loop:
+    mov ax, [fin_h]
+    mul word [fin_row]
+    mov di, [fin_bot]
+    sub di, ax
+    mov bx, di
+    sub bx, [fin_h]
+fin_y_loop:
+    cmp bx, di
+    jae fin_row_next
+    cmp bx, 165
+    jae fin_row_next
+    mov ax, bx
+    sub ax, 87
+    mov cx, ax
+    shr cx, 1
+    add cx, ax
+    mov dx, ax
+    shr dx, 3
+    add cx, dx
+    add cx, 8
+    mov [fin_half], cx
+    mov ax, cx
+    mov dx, 0
+    mov cx, 3
+    div cx
+    mov [fin_third], ax
+    mov ax, 8
+    sub ax, [lane_pos]
+    imul word [fin_third]
+    mov cx, 4
+    idiv cx
+    add ax, 160
+    sub ax, [fin_half]
+    mov si, ax
+    mov word [fin_i], 0
+fin_sq_loop:
+    mov ax, [fin_i]
+    mul word [fin_half]
+    shr ax, 2
+    add ax, si
+    mov [fin_sq], ax
+    mov ax, [fin_i]
+    add ax, 1
+    mul word [fin_half]
+    shr ax, 2
+    add ax, si
+    mov cx, ax
+    mov dx, 15
+    mov ax, [fin_i]
+    add ax, [fin_row]
+    and ax, 1
+    jz fin_white
+    mov dx, 0
+fin_white:
+    mov ax, [fin_sq]
+    call span
+    add word [fin_i], 1
+    cmp word [fin_i], 8
+    jb fin_sq_loop
+    add bx, 1
+    jmp fin_y_loop
+fin_row_next:
+    add word [fin_row], 1
+    cmp word [fin_row], 2
+    jb fin_row_loop
+fin_end:
+    pop di
     pop si
     pop dx
     pop cx
@@ -1458,7 +1599,7 @@ print_at:
     call print_text
     ret
 
-; SI = text, drawn at text_x, text_y (text_x moves on)
+; SI = text, drawn at text_x, text_y (text_x moves on ...)
 print_text:
     push ax
     push bx
@@ -1811,6 +1952,7 @@ draw_frame:
     call draw_rectangle
 
     call draw_road
+    call draw_finish
     call draw_trees
     call draw_cars
     call draw_bonnet
@@ -2651,19 +2793,31 @@ dist_stop:
 ; fuel (1 per 800 speed units, reversing counts as rev_speed), time (1 per 15 frames)
 update_fuel_time:
     push ax
+	push bx
+	
+	mov bx, 800
+	cmp byte [key_up], 0
+	jne fuel_full
+	cmp word [reversing], 0
+	jne fuel_full
+	mov bx, 1600
+fuel_full:	
     mov ax, [fuel_acc]
     add ax, [speed]
+	
     cmp word [reversing], 0
     je fuel_more
     add ax, [rev_speed]
+	add ax, [rev_speed]
+	add ax, [rev_speed]
 fuel_more:
-    cmp ax, 799
-    jbe fuel_stop
-    sub ax, 800
-    cmp word [fuel], 0
-    je fuel_more
-    sub word [fuel], 1
-    jmp fuel_more
+	cmp ax, bx
+	jb fuel_stop
+	sub ax, bx
+	cmp word [fuel], 0
+	je fuel_more
+	sub word [fuel], 1
+	jmp fuel_more
 fuel_stop:
     mov [fuel_acc], ax
 
@@ -2675,6 +2829,7 @@ fuel_stop:
     je time_done
     sub word [time_left], 1
 time_done:
+	pop bx
     pop ax
     ret
 
